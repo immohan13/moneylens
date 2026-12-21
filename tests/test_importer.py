@@ -56,6 +56,35 @@ def test_zerodha_tradebook_keeps_equity_only():
     assert txns[0]["Ticker"] == "NSE:INFY" and txns[0]["Currency"] == "INR"
 
 
+def test_zerodha_holdings_xlsx_with_stale_dimension():
+    import io
+    import re
+    import zipfile
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Equity"
+    for row in (["Client ID", "AB1234"], ["Summary"], [], ["Symbol", "ISIN", "Sector", "Quantity Available", "Quantity Discrepant", "Average Price", "Previous Closing Price"],
+                ["INFY", "INE009A01021", "IT", 10, 0, 1500.5, 1600], ["TCS", "INE467B01029", "IT", 2, 0, 3000, 3100]):
+        ws.append(row)
+    raw = io.BytesIO()
+    wb.save(raw)
+    # Zerodha Console files declare a 1x1 sheet; read-only openpyxl trusts that unless dimensions are reset.
+    src, out = zipfile.ZipFile(io.BytesIO(raw.getvalue())), io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for item in src.infolist():
+            data = src.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = re.sub(rb'<dimension ref="[^"]+"', b'<dimension ref="A1"', data)
+            z.writestr(item, data)
+
+    r = parse_file(out.getvalue(), "holdings-AB1234.xlsx")
+    assert r.portal == "zerodha_holdings"
+    assert [(x["symbol"], x["quantity"]) for x in r.records] == [("INFY", 10), ("TCS", 2)]
+
+
 def test_fidelity_skips_cash_and_footer():
     r = parse_file(b(FIDELITY), "Portfolio_Positions.csv")
     assert r.portal == "fidelity_positions"

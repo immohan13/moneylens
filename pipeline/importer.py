@@ -112,6 +112,8 @@ def _rows_from_bytes(data: bytes, filename: str) -> list[list[str]]:
 
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         ws = wb.worksheets[0]
+        # Some exports (e.g. Zerodha Console) store a stale 1x1 sheet dimension, which truncates read-only reads.
+        ws.reset_dimensions()
         return [["" if c is None else (c.isoformat()[:10] if isinstance(c, (datetime, date)) else str(c)) for c in row] for row in ws.iter_rows(values_only=True)]
     text = data.decode("utf-8-sig", errors="replace")
     if name.endswith(".json") or text.lstrip().startswith(("{", "[")):
