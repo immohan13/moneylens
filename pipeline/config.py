@@ -13,17 +13,23 @@ OUT = ROOT / "web" / "public" / "data"
 load_dotenv(ROOT / ".env")
 
 
-def _personal_or_example(env: str, name: str) -> Path:
-    """Your own file (git-ignored) if present, otherwise the committed sample, e.g. holdings.example.csv."""
+def _personal_or_example(env: str, name: str, group: tuple[str, ...] = ()) -> Path:
+    """Your own file (git-ignored) if present, otherwise the committed sample, e.g. holdings.example.csv.
+
+    Files in `group` are treated as one data set: once you have any of them, samples aren't mixed in.
+    """
     if os.getenv(env):
         return Path(os.environ[env])
     own = ROOT / name
     stem, dot, ext = name.rpartition(".")
-    return own if own.exists() else ROOT / f"{stem}.example{dot}{ext}"
+    if own.exists() or any((ROOT / g).exists() for g in group):
+        return own
+    return ROOT / f"{stem}.example{dot}{ext}"
 
 
-HOLDINGS_FILE = _personal_or_example("HOLDINGS_FILE", "holdings.csv")
-TRANSACTIONS_FILE = _personal_or_example("TRANSACTIONS_FILE", "transactions.csv")
+_DATA = ("holdings.csv", "transactions.csv")
+HOLDINGS_FILE = _personal_or_example("HOLDINGS_FILE", "holdings.csv", _DATA)
+TRANSACTIONS_FILE = _personal_or_example("TRANSACTIONS_FILE", "transactions.csv", _DATA)
 TASTE_FILE = _personal_or_example("TASTE_FILE", "taste.yaml")
 PERSONAL_FILE = _personal_or_example("PERSONAL_FILE", "personal.yaml")
 SEC_USER_AGENT = os.getenv("SEC_USER_AGENT", "moneylens personal-research admin@example.com")

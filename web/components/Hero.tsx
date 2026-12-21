@@ -1,4 +1,5 @@
-import { Activity, Layers, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { Activity, Layers, TrendingDown, TrendingUp, Upload, Wallet } from "lucide-react";
+import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ago, moneyBig, pct, signedMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -16,7 +17,15 @@ export function Hero({ value, generatedAt, usdInr, model }: { value: number; gen
             Updated {ago(generatedAt)} · USD/INR {usdInr.toFixed(2)} · Insights: {model}
           </div>
         </div>
-        <ThemeToggle />
+        <div className="flex items-center gap-2">
+          <Link
+            href="/import/"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-sm font-semibold text-white no-underline ring-1 ring-white/25 backdrop-blur transition hover:bg-white/25 hover:no-underline"
+          >
+            <Upload size={15} /> Import
+          </Link>
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );

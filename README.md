@@ -32,7 +32,7 @@ copy .env.example .env         # optional: AI provider, SEC_USER_AGENT
 .\run.ps1 -Only AAPL,INFY
 ```
 
-Out of the box it runs on the sample files (`*.example.csv`, `*.example.yaml`). To use your own data, create `holdings.csv`, `transactions.csv`, `personal.yaml` and `taste.yaml` next to them (same format); your files take priority and are git-ignored.
+Out of the box it runs on the sample files (`*.example.csv`, `*.example.yaml`). To use your own data, click **Import** in the dashboard and drop in an export from Zerodha, Groww, Google Finance, Fidelity, Schwab, Robinhood, Interactive Brokers or any CSV/JSON (see [docs/importing.md](docs/importing.md)), or create `holdings.csv`, `transactions.csv`, `personal.yaml` and `taste.yaml` next to the samples (same format). Your files take priority and are git-ignored.
 
 The first full run downloads every transcript and annual report (roughly 15 minutes for 60 holdings). Extracted text and AI results are cached in `.cache/`, so later runs only process new filings.
 

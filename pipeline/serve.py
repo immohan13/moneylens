@@ -1,16 +1,124 @@
-"""Serve the built dashboard: python -m pipeline.serve [--port 3000]"""
+"""Serve the built dashboard and the local import API: python -m pipeline.serve [--port 3000]
+
+API (localhost only):
+  POST /api/import/preview  {filename, data(base64), portal?, kind?, mapping?}        -> parsed preview
+  POST /api/import/commit   {filename, data(base64), portal?, kind?, mapping?, portfolio} -> writes CSVs, starts refresh
+  GET  /api/import/status                                                              -> refresh progress
+"""
 
 import argparse
 import functools
+import json
+import shutil
+import subprocess
+import sys
+import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from .config import ROOT
+from . import importer
+from .config import OUT, ROOT
+
+MAX_BODY = 22 * 1024 * 1024  # 15 MB file, base64-encoded
+ALLOWED_HOSTS = {"localhost", "127.0.0.1"}
+
+JOB = {"state": "idle", "message": "", "started": None, "finished": None}
+JOB_LOCK = threading.Lock()
 
 
-class QuietHandler(SimpleHTTPRequestHandler):
+def _refresh(symbols: list[str]) -> None:
+    """Rebuild data for the imported symbols (prices for everything), then publish it to the served site."""
+    cmd = [sys.executable, "-m", "pipeline.build", "--no-ai"]
+    if symbols:
+        cmd += ["--only", *symbols]
+    try:
+        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or proc.stdout)[-600:])
+        target = ROOT / "web" / "out" / "data"
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(OUT, target)
+        JOB.update(state="done", message="Dashboard updated.", finished=time.time())
+    except Exception as e:  # noqa: BLE001
+        JOB.update(state="error", message=str(e)[-600:], finished=time.time())
+
+
+class Handler(SimpleHTTPRequestHandler):
     # Per-request stderr logging blocks forever when the parent shell doesn't drain stderr.
     def log_message(self, format, *args):  # noqa: A002
         pass
+
+    def _json(self, code: int, obj) -> None:
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _api_allowed(self) -> bool:
+        # Host check blocks DNS-rebinding; the custom header forces a CORS preflight that we never approve,
+        # so other websites can't drive this API from the user's browser.
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        if host not in ALLOWED_HOSTS or self.headers.get("X-MoneyLens") != "1":
+            self._json(403, {"error": "forbidden"})
+            return False
+        return True
+
+    def do_OPTIONS(self):  # noqa: N802
+        self.send_response(405)
+        self.end_headers()
+
+    def do_GET(self):  # noqa: N802
+        if self.path.startswith("/api/"):
+            if not self._api_allowed():
+                return
+            if self.path == "/api/import/status":
+                return self._json(200, JOB)
+            if self.path == "/api/ping":
+                return self._json(200, {"ok": True})
+            return self._json(404, {"error": "not found"})
+        return super().do_GET()
+
+    def do_POST(self):  # noqa: N802
+        if not self.path.startswith("/api/") or not self._api_allowed():
+            return self._json(404, {"error": "not found"}) if not self.path.startswith("/api/") else None
+        if (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
+            return self._json(415, {"error": "JSON required"})
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_BODY:
+            return self._json(413, {"error": "file too large (15 MB max)"})
+        try:
+            payload = json.loads(self.rfile.read(length))
+            data = importer.decode_upload(payload)
+            mapping = {k: v for k, v in (payload.get("mapping") or {}).items() if isinstance(k, str) and isinstance(v, str) and v}
+            result = importer.parse_file(data, str(payload.get("filename") or "upload.csv"), payload.get("portal") or "auto", mapping or None, payload.get("kind"))
+        except Exception as e:  # noqa: BLE001
+            return self._json(400, {"error": f"Couldn't read file: {e}"})
+
+        if self.path == "/api/import/preview":
+            return self._json(200, result.to_json())
+
+        if self.path == "/api/import/commit":
+            portfolio = str(payload.get("portfolio") or "").strip()
+            if not importer.VALID_PORTFOLIO.match(portfolio):
+                return self._json(400, {"error": "Portfolio name: letters, numbers, spaces and .&()'- only (max 40)"})
+            if result.needs_mapping or not result.records:
+                return self._json(400, {"error": "Nothing to import; check the column mapping"})
+            with JOB_LOCK:
+                if JOB["state"] == "running":
+                    return self._json(409, {"error": "An import refresh is already running"})
+                holdings, txns, warnings = importer.to_rows(result, portfolio)
+                if not holdings and not txns:
+                    return self._json(400, {"error": "No rows could be converted", "warnings": warnings})
+                out = importer.commit(holdings, txns, portfolio)
+                symbols = sorted({r["symbol"] for r in holdings} | {r["Ticker"].split(":", 1)[1] for r in txns})
+                JOB.update(state="running", message=f"Refreshing {len(symbols)} symbols (filings, news, prices)…", started=time.time(), finished=None)
+                threading.Thread(target=_refresh, args=(symbols,), daemon=True).start()
+            return self._json(200, {**out, "warnings": warnings, "symbols": len(symbols)})
+        return self._json(404, {"error": "not found"})
 
 
 class Server(ThreadingHTTPServer):
@@ -19,13 +127,13 @@ class Server(ThreadingHTTPServer):
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=3000)
     args = ap.parse_args()
     out = ROOT / "web" / "out"
     if not (out / "index.html").exists():
         raise SystemExit(f"{out} has no build yet; run .\\run.ps1 first")
-    handler = functools.partial(QuietHandler, directory=str(out))
+    handler = functools.partial(Handler, directory=str(out))
     try:
         httpd = Server(("127.0.0.1", args.port), handler)
     except OSError:
