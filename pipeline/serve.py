@@ -1,9 +1,13 @@
 """Serve the built dashboard and the local import API: python -m pipeline.serve [--port 3000]
 
-API (localhost only):
+API (localhost only; requests need the X-MoneyLens: 1 header):
   POST /api/import/preview  {filename, data(base64), portal?, kind?, mapping?}        -> parsed preview
   POST /api/import/commit   {filename, data(base64), portal?, kind?, mapping?, portfolio} -> writes CSVs, starts refresh
-  GET  /api/import/status                                                              -> refresh progress
+  GET  /api/manage/state                                                               -> portfolios, holdings, transactions, personal
+  GET  /api/manage/search?q=                                                           -> symbol search (US / NSE / BSE)
+  POST /api/manage          {action, ...}                                              -> edit (see pipeline.manage.ACTIONS)
+  POST /api/refresh                                                                    -> rebuild dashboard data
+  GET  /api/status                                                                     -> refresh progress
 """
 
 import argparse
@@ -14,23 +18,33 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from . import importer
+from . import importer, manage
 from .config import OUT, ROOT
 
 MAX_BODY = 22 * 1024 * 1024  # 15 MB file, base64-encoded
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"}
 
-JOB = {"state": "idle", "message": "", "started": None, "finished": None}
+JOB = {"state": "idle", "message": "", "started": None, "finished": None, "pending": []}
 JOB_LOCK = threading.Lock()
 
 
+def _start_refresh(symbols: list[str]) -> bool:
+    """Start a background rebuild unless one is running. Symbols get fresh filings/news; everything gets new prices."""
+    with JOB_LOCK:
+        if JOB["state"] == "running":
+            return False
+        JOB.update(state="running", message=f"Refreshing dashboard ({len(symbols)} new/changed symbols)…", started=time.time(), finished=None, pending=[])
+    threading.Thread(target=_refresh, args=(symbols,), daemon=True).start()
+    return True
+
+
 def _refresh(symbols: list[str]) -> None:
-    """Rebuild data for the imported symbols (prices for everything), then publish it to the served site."""
-    cmd = [sys.executable, "-m", "pipeline.build", "--no-ai"]
-    if symbols:
-        cmd += ["--only", *symbols]
+    """Rebuild data for the given symbols (prices for everything), then publish it to the served site."""
+    # "--only" with no real symbol recomputes prices/metrics for all holdings and keeps existing research.
+    cmd = [sys.executable, "-m", "pipeline.build", "--no-ai", "--only", *(symbols or ["__NONE__"])]
     try:
         proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
         if proc.returncode != 0:
@@ -75,23 +89,67 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.startswith("/api/"):
             if not self._api_allowed():
                 return
-            if self.path == "/api/import/status":
+            path, _, query = self.path.partition("?")
+            if path == "/api/import/status" or path == "/api/status":
                 return self._json(200, JOB)
-            if self.path == "/api/ping":
+            if path == "/api/ping":
                 return self._json(200, {"ok": True})
+            if path == "/api/manage/state":
+                return self._json(200, manage.state())
+            if path == "/api/manage/search":
+                q = urllib.parse.parse_qs(query).get("q", [""])[0]
+                return self._json(200, {"results": manage.search(q)})
             return self._json(404, {"error": "not found"})
         return super().do_GET()
 
-    def do_POST(self):  # noqa: N802
-        if not self.path.startswith("/api/") or not self._api_allowed():
-            return self._json(404, {"error": "not found"}) if not self.path.startswith("/api/") else None
+    def _read_json(self):
         if (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
-            return self._json(415, {"error": "JSON required"})
+            self._json(415, {"error": "JSON required"})
+            return None
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
-            return self._json(413, {"error": "file too large (15 MB max)"})
+            self._json(413, {"error": "request too large (15 MB max)"})
+            return None
         try:
-            payload = json.loads(self.rfile.read(length))
+            body = json.loads(self.rfile.read(length))
+        except ValueError:
+            self._json(400, {"error": "invalid JSON"})
+            return None
+        if not isinstance(body, dict):
+            self._json(400, {"error": "expected a JSON object"})
+            return None
+        return body
+
+    def do_POST(self):  # noqa: N802
+        if not self.path.startswith("/api/"):
+            return self._json(404, {"error": "not found"})
+        if not self._api_allowed():
+            return
+        payload = self._read_json()
+        if payload is None:
+            return
+
+        if self.path == "/api/manage":
+            try:
+                manage.apply(str(payload.get("action") or ""), payload)
+            except manage.ManageError as e:
+                return self._json(400, {"error": str(e)})
+            sym = (payload.get("holding") or payload.get("txn") or {}).get("symbol")
+            with JOB_LOCK:
+                if sym and str(sym).upper() not in JOB["pending"]:
+                    JOB["pending"].append(str(sym).upper())
+                JOB["dirty"] = True
+            return self._json(200, {"ok": True, "state": manage.state()})
+
+        if self.path == "/api/refresh":
+            with JOB_LOCK:
+                pending = list(JOB["pending"])
+                JOB["dirty"] = False
+            if not _start_refresh(pending):
+                return self._json(409, {"error": "A refresh is already running"})
+            return self._json(200, {"ok": True})
+
+        try:
             data = importer.decode_upload(payload)
             mapping = {k: v for k, v in (payload.get("mapping") or {}).items() if isinstance(k, str) and isinstance(v, str) and v}
             result = importer.parse_file(data, str(payload.get("filename") or "upload.csv"), payload.get("portal") or "auto", mapping or None, payload.get("kind"))
@@ -107,16 +165,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(400, {"error": "Portfolio name: letters, numbers, spaces and .&()'- only (max 40)"})
             if result.needs_mapping or not result.records:
                 return self._json(400, {"error": "Nothing to import; check the column mapping"})
-            with JOB_LOCK:
-                if JOB["state"] == "running":
-                    return self._json(409, {"error": "An import refresh is already running"})
-                holdings, txns, warnings = importer.to_rows(result, portfolio)
-                if not holdings and not txns:
-                    return self._json(400, {"error": "No rows could be converted", "warnings": warnings})
+            if JOB["state"] == "running":
+                return self._json(409, {"error": "A refresh is already running; try again when it finishes"})
+            holdings, txns, warnings = importer.to_rows(result, portfolio)
+            if not holdings and not txns:
+                return self._json(400, {"error": "No rows could be converted", "warnings": warnings})
+            with manage.LOCK:
                 out = importer.commit(holdings, txns, portfolio)
-                symbols = sorted({r["symbol"] for r in holdings} | {r["Ticker"].split(":", 1)[1] for r in txns})
-                JOB.update(state="running", message=f"Refreshing {len(symbols)} symbols (filings, news, prices)…", started=time.time(), finished=None)
-                threading.Thread(target=_refresh, args=(symbols,), daemon=True).start()
+            symbols = sorted({r["symbol"] for r in holdings} | {r["Ticker"].split(":", 1)[1] for r in txns})
+            _start_refresh(symbols)
             return self._json(200, {**out, "warnings": warnings, "symbols": len(symbols)})
         return self._json(404, {"error": "not found"})
 

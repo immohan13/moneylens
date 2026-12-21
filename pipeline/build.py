@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 from . import bse, extract, history, networth, prices, returns, sec
-from .config import HOLDINGS_FILE, OUT, TRANSACTIONS_FILE
+from .config import HOLDINGS_FILE, OUT, ROOT, TRANSACTIONS_FILE
 from .holdings import Holding, load_all
 from .insights import LLM, company_insight, portfolio_digest
 from .news import fetch_news
@@ -134,6 +134,14 @@ def process(h: Holding, q: dict | None, metrics: dict, taste: dict, llm: LLM, wi
     insight = company_insight(llm, taste, company, docs, filings, news)
     log.info("%-12s docs=%d snippets=%d news=%d filings=%d (%.0fs)", h.symbol, len(docs), sum(len(d.get("snippets", [])) for d in docs), len(news), len(filings), time.time() - t0)
     return {"docs": docs, "filings": filings, "news": news, "insight": insight, "notes": notes, "errors": errors}
+
+
+def _tab_order(names: list[str]) -> list[str]:
+    """Saved order from portfolios.json (Manage page), then first appearance in holdings.csv."""
+    present = list(dict.fromkeys(names))
+    saved_path = ROOT / "portfolios.json"
+    saved = json.loads(saved_path.read_text(encoding="utf-8")) if saved_path.exists() else []
+    return [n for n in saved if n in present] + [n for n in present if n not in saved]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -285,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         "taste": {k: t["label"] for k, t in taste["topics"].items()},
         "warnings": warnings,
         "digest": digest,
-        "portfolios": list(dict.fromkeys(h.portfolio for h in holdings)),  # tab order = order in holdings.csv
+        "portfolios": _tab_order([h.portfolio for h in holdings]),
         "portfolio_returns": portfolio_returns,
         "networth": networth.build(),
         "value_history": history.value_history(holdings, quotes, prices.FX_HISTORY, {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}),

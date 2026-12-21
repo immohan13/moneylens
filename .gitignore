@@ -16,3 +16,4 @@ web/next-env.d.ts
 *.tsbuildinfo
 personal.yaml
 taste.yaml
+portfolios.json
