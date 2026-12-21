@@ -6,11 +6,11 @@
   --bg: #f5f6fb;
   --card: #ffffff;
   --text: #0f172a;
-  --muted: #64748b;
+  --muted: #526077;
   --line: #e6e8f0;
-  --up: #059669;
-  --down: #e11d48;
-  --accent: #6366f1;
+  --up: #047857;
+  --down: #be123c;
+  --accent: #4f46e5;
   --accent-2: #14b8a6;
   --accent-3: #f59e0b;
   --chip: #eef2ff;
@@ -51,6 +51,8 @@
   --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", Roboto, system-ui, sans-serif;
 }
 
+/* Layered so Tailwind utility classes (e.g. text-white on a link) override these defaults. */
+@layer components {
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; }
 main ul:not([class]) { list-style: disc; padding-left: 1.25rem; }
@@ -77,7 +79,7 @@ h3 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
 .tabs { display: flex; gap: 4px; margin-bottom: 14px; flex-wrap: wrap; }
 .tab { background: none; border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--muted); font: inherit; font-weight: 500; transition: background 0.15s, color 0.15s; }
 .tab:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); }
-.tab.active { color: #fff; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, var(--accent-2))); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tab.active { color: #fff; background: linear-gradient(135deg, #4f46e5, #6d28d9); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
 
 .search { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; min-width: 220px; }
 
@@ -110,8 +112,8 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 
 /* Heatmap */
 .heatmap { position: relative; width: 100%; border-radius: 8px; overflow: hidden; background: var(--line); }
-.heat-tile { position: absolute; box-sizing: border-box; border: 1px solid var(--card); padding: 4px 6px; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; cursor: pointer; color: var(--text); font: inherit; text-align: center; transition: filter 0.1s; }
-.heat-tile:hover { filter: brightness(0.92); z-index: 1; outline: 2px solid var(--text); outline-offset: -2px; }
+.heat-tile { position: absolute; box-sizing: border-box; border: 1px solid var(--card); padding: 4px 6px; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; cursor: pointer; color: #fff; font: inherit; text-align: center; transition: filter 0.1s; }
+.heat-tile:hover { filter: brightness(1.12); z-index: 1; outline: 2px solid var(--text); outline-offset: -2px; }
 .heat-tile.strong { color: #fff; }
 .heat-sym { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .heat-pct { font-variant-numeric: tabular-nums; opacity: 0.9; }
@@ -123,12 +125,12 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 .heat-tile.xs .heat-sym { font-size: 9px; }
 .heat-legend { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; flex-wrap: wrap; gap: 8px; }
 .heat-scale { display: inline-flex; align-items: center; gap: 6px; }
-.heat-bar { display: inline-block; width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--down), var(--card), var(--up)); border: 1px solid var(--line); }
+.heat-bar { display: inline-block; width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #be123c, #475569, #047857); border: 1px solid var(--line); }
 
 /* Briefing */
 .brief-head { display: flex; align-items: baseline; gap: 10px; }
 .brief-head h2 { margin: 0; }
-.brief-mode { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--line); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.brief-mode { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--line); color: var(--text); text-transform: uppercase; letter-spacing: 0.04em; }
 .brief-mode.ai { background: var(--chip); color: var(--accent); text-transform: none; letter-spacing: 0; }
 .brief-note { color: var(--muted); font-size: 12px; margin: 6px 0 14px; }
 .brief-summary { margin: 8px 0 14px; font-size: 15px; }
@@ -193,3 +195,4 @@ table.static tbody tr:hover { background: none; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; }
 .btn { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; cursor: pointer; color: var(--accent); font: inherit; }
+}

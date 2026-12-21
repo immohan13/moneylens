@@ -35,8 +35,8 @@ const today = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 const input = "w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-fg outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20";
-const btn = "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
-const primary = cn(btn, "bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-md shadow-indigo-500/25 hover:brightness-110");
+const btn = "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60";
+const primary = cn(btn, "bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/25 hover:brightness-110");
 const ghost = cn(btn, "border border-line bg-card text-fg hover:bg-chip");
 const iconBtn = "inline-grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition hover:bg-chip hover:text-fg disabled:cursor-not-allowed disabled:opacity-30";
 
@@ -595,7 +595,7 @@ function PersonalPanel({ state, setState, flash }: { state: State; setState: (s:
   const heading = (icon: React.ReactNode, title: string, action?: React.ReactNode) => (
     <div className="topbar">
       <h2 className="m-0 flex items-center gap-2">
-        <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-white">{icon}</span>
+        <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-white">{icon}</span>
         {title}
       </h2>
       {action}
@@ -831,11 +831,11 @@ export default function ManagePage() {
           <ArrowLeft size={15} /> Back to dashboard
         </Link>
       </p>
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-4 rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4 rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
         <div>
-          <div className="text-xs font-semibold tracking-widest text-white/70 uppercase">Manage</div>
+          <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Manage</div>
           <h1 className="mt-1 text-2xl font-bold">Your portfolios, home & loans</h1>
-          <p className="mt-1 text-sm text-white/75">Changes save immediately to your own files. Refresh the dashboard when you&apos;re done.</p>
+          <p className="mt-1 text-sm text-white/90">Changes save immediately to your own files. Refresh the dashboard when you&apos;re done.</p>
         </div>
         {apiOk && (
           <div className="flex flex-wrap items-center gap-3">

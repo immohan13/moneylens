@@ -134,8 +134,8 @@ export default function ImportPage() {
         </Link>
       </p>
 
-      <header className="mb-5 rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
-        <div className="text-xs font-semibold tracking-widest text-white/70 uppercase">Import portfolio</div>
+      <header className="mb-5 rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
+        <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Import portfolio</div>
         <h1 className="mt-1 text-2xl font-bold">Bring your holdings from any broker</h1>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {SOURCES.map((s) => (
@@ -181,7 +181,7 @@ export default function ImportPage() {
                 drag ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-line bg-card hover:border-indigo-300",
               )}
             >
-              <div className="grid size-12 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-md">
+              <div className="grid size-12 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-md">
                 <FileUp size={22} />
               </div>
               <div className="font-semibold">{file ? file.name : "Drop an export file here, or click to choose"}</div>
@@ -295,7 +295,7 @@ export default function ImportPage() {
               <button
                 onClick={doImport}
                 disabled={!preview || preview.needs_mapping || !preview.total || !validName || busy || job?.state === "running"}
-                className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 px-4 py-2.5 font-semibold text-white shadow-md shadow-indigo-500/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2.5 font-semibold text-white shadow-md shadow-indigo-500/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy || job?.state === "running" ? <Loader2 size={16} className="animate-spin" /> : null}
                 Import {preview?.total ? `${preview.total} rows` : ""}

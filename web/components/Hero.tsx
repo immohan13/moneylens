@@ -6,14 +6,14 @@ import { cn } from "@/lib/utils";
 
 export function Hero({ value, generatedAt, usdInr, model }: { value: number; generatedAt: string; usdInr: number; model: string }) {
   return (
-    <header className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
+    <header className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
       <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-white/10 blur-2xl" />
       <div className="pointer-events-none absolute -bottom-20 left-1/3 size-56 rounded-full bg-teal-300/20 blur-3xl" />
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold tracking-widest text-white/70 uppercase">Portfolio Tracker</div>
+          <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Portfolio Tracker</div>
           <div className="mt-1 text-4xl font-bold tracking-tight">{moneyBig(value)}</div>
-          <div className="mt-1 text-sm text-white/75">
+          <div className="mt-1 text-sm text-white/90">
             Updated {ago(generatedAt)} · USD/INR {usdInr.toFixed(2)} · Insights: {model}
           </div>
         </div>
@@ -39,7 +39,7 @@ export function Hero({ value, generatedAt, usdInr, model }: { value: number; gen
 
 const ICONS = { value: Wallet, day: Activity, gain: TrendingUp, loss: TrendingDown, holdings: Layers };
 const GRADIENTS: Record<string, string> = {
-  value: "from-indigo-500 to-violet-500",
+  value: "from-indigo-600 to-violet-600",
   day: "from-sky-500 to-cyan-400",
   gain: "from-emerald-500 to-teal-400",
   loss: "from-rose-500 to-orange-400",

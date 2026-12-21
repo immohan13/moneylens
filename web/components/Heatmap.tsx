@@ -78,10 +78,10 @@ export function Heatmap({ items }: { items: HeatItem[] }) {
   );
 
   const color = (v: number | null) => {
-    if (v == null) return "var(--line)";
+    if (v == null) return "#64748b";
     const t = Math.min(1, Math.abs(v) / cap);
     const strength = Math.round(18 + 72 * t);
-    return `color-mix(in srgb, ${v >= 0 ? "var(--up)" : "var(--down)"} ${strength}%, var(--card))`;
+    return `color-mix(in srgb, ${v >= 0 ? "#047857" : "#be123c"} ${strength}%, #475569)`;
   };
 
   return (
