@@ -13,6 +13,7 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
 import argparse
 import functools
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,17 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(403, {"error": "forbidden"})
             return False
         return True
+
+    def translate_path(self, path):
+        # Next.js requests prefetch segments as "__next.a.b.txt" but the static export writes "__next.a/b.txt".
+        fs = super().translate_path(path)
+        head, _, name = fs.replace("\\", "/").rpartition("/")
+        if name.startswith("__next.") and name.endswith(".txt") and not os.path.exists(fs):
+            parts = name[: -len(".txt")].split(".")
+            alt = os.path.join(head, "__next." + "/".join(parts[1:]) + ".txt")
+            if os.path.isfile(alt):
+                return alt
+        return fs
 
     def do_OPTIONS(self):  # noqa: N802
         self.send_response(405)
