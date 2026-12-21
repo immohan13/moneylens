@@ -1,0 +1,152 @@
+export type Insight = {
+  mode: "ai" | "keywords";
+  model?: string;
+  headline: string;
+  sentiment: "positive" | "neutral" | "negative" | "mixed" | null;
+  thesis_change: boolean;
+  thesis_note?: string;
+  key_points?: { topic: string | null; point: string; source: string; quote: string }[];
+  red_flags: string[];
+  watch?: string[];
+};
+
+export type Row = {
+  id: string;
+  key: string;
+  symbol: string;
+  name: string;
+  exchange: string;
+  market: "US" | "IN";
+  currency: "USD" | "INR";
+  portfolio: string;
+  quantity: number;
+  price: number | null;
+  prev_close: number | null;
+  value_usd: number | null;
+  day_change_usd: number | null;
+  day_change_pct: number | null;
+  cost_usd: number | null;
+  gain_usd: number | null;
+  gain_pct: number | null;
+  weight_pct: number | null;
+  avg_cost_local: number | null;
+  avg_cost_approx: boolean;
+  first_buy: string | null;
+  last_trade: string | null;
+  realized_usd: number | null;
+  cost_source: string;
+  spark: number[];
+  insight: Pick<Insight, "headline" | "sentiment" | "thesis_change" | "red_flags" | "mode"> | null;
+  latest_doc: string | null;
+  news_count: number;
+  new_docs: { kind: string; title: string; date: string }[];
+  new_insider: { date: string; title: string }[];
+  xirr_pct: number | null;
+  holding_days: number | null;
+  xirr_approx: boolean;
+  change_1y_pct: number | null;
+  sec_return: Return;
+};
+
+export type Return = { xirr_pct: number | null; holding_days: number | null; xirr_approx: boolean; change_1y_pct?: number | null; change_1y_coverage?: number; change_1y_proxy?: string };
+
+export type DigestItem = {
+  symbol: string;
+  kind: "red_flag" | "thesis" | "opportunity" | "watch" | "up" | "down";
+  text: string;
+  group?: "ai" | "movers" | "filings" | "insider";
+  date?: string;
+  label?: string;
+  pct?: number;
+};
+
+export type Loan = {
+  id: string;
+  name: string;
+  secures: string | null;
+  rate_pct: number;
+  original_amount: number;
+  balance: number;
+  balance_as_of: string;
+  payment: number;
+  payments_made: number;
+  term_months: number;
+  principal_paid: number;
+  interest_paid: number;
+  interest_exact: boolean;
+  extra_principal: number;
+  total_paid: number;
+  remaining_payments: number;
+  payoff: string;
+};
+
+export type NetWorth = {
+  as_of: string;
+  home: {
+    name: string;
+    purchase_price: number;
+    purchase_date: string;
+    down_payment: number;
+    value: number;
+    estimates: { source: string; value: number; as_of: string }[];
+    change_since_purchase: number;
+    equity: number;
+    equity_at_purchase_price: number;
+    mortgage: string | null;
+    monthly_costs: Record<string, number>;
+    monthly_total: number;
+  } | null;
+  vehicles: { name: string; purchase_price: number; purchase_date: string; value: number; loan: string | null; equity: number }[];
+  loans: Loan[];
+  depreciation_per_year: number;
+  assets: number;
+  liabilities: number;
+};
+
+export type Portfolio = {
+  generated_at: string;
+  usd_inr: number;
+  ai_model: string;
+  taste: Record<string, string>;
+  warnings: string[];
+  digest: { mode: string; model: string; summary: string; items: DigestItem[] };
+  portfolios: string[];
+  portfolio_returns?: Record<string, Return>;
+  holdings: Row[];
+  networth?: NetWorth | null;
+  value_history?: Record<string, { date: string; value: number }[]>;
+};
+
+export type Snippet = { text: string; tags: string[]; score: number };
+export type Doc = { kind: string; title: string; date: string; url: string; source: string; snippets?: Snippet[]; note?: string };
+export type Filing = { kind: string; date: string; category: string; subcategory: string; title: string; url: string | null };
+export type News = { title: string; url: string; source: string; published: string | null; summary?: string };
+
+export type Position = Pick<
+  Row,
+  "portfolio" | "quantity" | "first_buy" | "last_trade" | "cost_source" | "realized_usd" | "price" | "prev_close" | "value_usd" | "day_change_usd" | "day_change_pct" | "cost_usd" | "gain_usd" | "gain_pct" | "weight_pct" | "avg_cost_local" | "avg_cost_approx"
+>;
+
+export type Company = Omit<Row, "key" | "portfolio" | "last_trade" | "cost_source" | "realized_usd" | "spark" | "insight" | "latest_doc" | "news_count" | "new_docs" | "new_insider" | "sec_return"> & {
+  positions: Position[];
+  quote: { price: number; prev_close: number; high_52w?: number; low_52w?: number; change_1m_pct?: number; change_ytd_pct?: number; spark: number[]; as_of?: string } | null;
+  lots: { date: string; type: string; shares: number; price: number; portfolio: string }[];
+  generated_at: string;
+  documents: Doc[];
+  filings: Filing[];
+  news: News[];
+  insight: Insight | null;
+  notes: string[];
+  errors: string[];
+};
+
+const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${base}/data/${path}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.json();
+}
+
+export const loadPortfolio = () => getJson<Portfolio>("portfolio.json");
+export const loadCompany = (id: string) => getJson<Company>(`companies/${encodeURIComponent(id)}.json`);

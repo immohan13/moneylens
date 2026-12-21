@@ -1,0 +1,9 @@
+portfolio,symbol,exchange,name,quantity,avg_cost,cost_basis_usd,type,yf_symbol,price,prev_close,news_query,contrib_start,proxy
+US Stocks,AAPL,US,Apple Inc,40,180.00,,,,,,,,
+US Stocks,MSFT,US,Microsoft Corp,25,390.00,,,,,,,,
+US Stocks,GOOGL,US,Alphabet Inc,30,140.00,,,,,,,,
+India,RELIANCE,NSE,Reliance Industries Ltd,100,2400,,,,,,,,
+India,INFY,NSE,Infosys Ltd,150,1450,,,,,,,,
+India,HDFCBANK,NSE,HDFC Bank Ltd,120,1550,,,,,,,,
+401k,TARGET-2050,FUND,Target Date 2050 Trust (sample),300,,30000,fund,,110.00,109.50,,2024-01,SPY
+Gold,GOLD,COMMODITY,Gold (1 oz bars),5,2400,,commodity,GC=F,,,gold price,,

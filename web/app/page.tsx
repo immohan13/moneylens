@@ -1,0 +1,257 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { Sparkline } from "@/components/Charts";
+import { Briefing } from "@/components/Briefing";
+import { Donut, type Slice } from "@/components/Donut";
+import { Heatmap } from "@/components/Heatmap";
+import { Hero, StatRow } from "@/components/Hero";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ValueChart } from "@/components/ValueChart";
+import { HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
+import { loadPortfolio, type Portfolio, type Row } from "@/lib/data";
+import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
+
+type SortKey = "symbol" | "day_change_usd" | "day_change_pct" | "gain_usd" | "gain_pct" | "value_usd" | "weight_pct" | "latest_doc" | "xirr_pct" | "change_1y_pct";
+
+
+type ViewRow = Row & { portfolios: string[] };
+
+const sumOrNull = (vals: (number | null)[]) => (vals.some((v) => v == null) ? null : vals.reduce<number>((a, v) => a + (v as number), 0));
+
+/** One row per security, summing its positions across portfolios. */
+function combineAcrossPortfolios(rows: Row[]): ViewRow[] {
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) groups.set(r.id, [...(groups.get(r.id) ?? []), r]);
+  const grand = rows.reduce((a, r) => a + (r.value_usd ?? 0), 0);
+  return [...groups.values()].map((g) => {
+    const value = sumOrNull(g.map((r) => r.value_usd));
+    const cost = sumOrNull(g.map((r) => r.cost_usd));
+    const gain = value != null && cost ? value - cost : null;
+    return {
+      ...g[0],
+      key: g[0].id,
+      portfolios: g.map((r) => r.portfolio),
+      quantity: g.reduce((a, r) => a + r.quantity, 0),
+      value_usd: value,
+      day_change_usd: sumOrNull(g.map((r) => r.day_change_usd)),
+      cost_usd: cost,
+      gain_usd: gain,
+      gain_pct: gain != null && cost ? (gain / cost) * 100 : null,
+      weight_pct: value != null && grand ? (value / grand) * 100 : null,
+      ...g[0].sec_return,
+    };
+  });
+}
+
+export default function Home() {
+  const router = useRouter();
+  const [data, setData] = useState<Portfolio | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState("All");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "day_change_usd", desc: true });
+  const [allocBy, setAllocBy] = useState<"portfolio" | "holding">("portfolio");
+
+  useEffect(() => {
+    loadPortfolio().then(setData).catch((e) => setError(String(e)));
+  }, []);
+
+  const rows = useMemo(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    const scoped: ViewRow[] =
+      tab === "All" ? combineAcrossPortfolios(data.holdings) : data.holdings.filter((h) => h.portfolio === tab).map((h) => ({ ...h, portfolios: [h.portfolio] }));
+    const list = scoped.filter((h) => !q || h.symbol.toLowerCase().includes(q) || h.name.toLowerCase().includes(q));
+    const val = (r: ViewRow) => r[sort.key] ?? (sort.key === "symbol" || sort.key === "latest_doc" ? "" : -Infinity);
+    return [...list].sort((a, b) => {
+      const x = val(a), y = val(b);
+      const c = typeof x === "string" ? String(x).localeCompare(String(y)) : (x as number) - (y as number);
+      return sort.desc ? -c : c;
+    });
+  }, [data, tab, query, sort]);
+
+  const totals = useMemo(() => {
+    const t = { value: 0, day: 0, cost: 0, gain: 0 };
+    for (const r of rows) {
+      t.value += r.value_usd ?? 0;
+      t.day += r.day_change_usd ?? 0;
+      if (r.gain_usd != null && r.cost_usd != null) {
+        t.cost += r.cost_usd;
+        t.gain += r.gain_usd;
+      }
+    }
+    return t;
+  }, [rows]);
+
+  if (error)
+    return (
+      <div className="card">
+        Couldn&apos;t load data ({error}). If the dashboard server stopped, start it with <code>.\run.ps1 -ServeOnly</code>; if there&apos;s no data yet, run <code>.\run.ps1</code>.
+      </div>
+    );
+  if (!data) return <p className="muted">Loading…</p>;
+
+  const header = (key: SortKey, label: string, cls = "") => (
+    <th className={cls} onClick={() => setSort((s) => ({ key, desc: s.key === key ? !s.desc : key !== "symbol" }))}>
+      {sort.key === key ? (sort.desc ? "↓ " : "↑ ") : ""}
+      {label}
+    </th>
+  );
+  const prevValue = totals.value - totals.day;
+  const digestItems = data.digest.items.filter((i) => tab === "All" || data.holdings.some((h) => h.symbol === i.symbol && h.portfolio === tab));
+  const nw = data.networth ?? null;
+  const investmentTotal = data.holdings.reduce((a, h) => a + (h.value_usd ?? 0), 0);
+  const gainPctOf = (hs: Row[]) => {
+    const cost = hs.reduce((a, h) => a + (h.cost_usd ?? 0), 0);
+    const gain = hs.reduce((a, h) => a + (h.gain_usd ?? 0), 0);
+    return cost ? (gain / cost) * 100 : null;
+  };
+  const byPortfolio: Slice[] = data.portfolios
+    .map((p) => {
+      const hs = data.holdings.filter((h) => h.portfolio === p);
+      return { label: p, value: hs.reduce((a, h) => a + (h.value_usd ?? 0), 0), ret: data.portfolio_returns?.[p], gainPct: gainPctOf(hs) };
+    })
+    .sort((x, y) => y.value - x.value);
+  const holdingSlices: Slice[] = combineAcrossPortfolios(data.holdings)
+    .map((h) => ({ label: /^\d/.test(h.symbol) ? h.name.split(/\s+/).slice(0, 3).join(" ") : h.symbol, value: h.value_usd ?? 0, ret: h.sec_return, gainPct: h.gain_pct }))
+    .sort((x, y) => y.value - x.value);
+  const byHolding: Slice[] = [...holdingSlices.slice(0, 12), { label: `Other (${holdingSlices.length - 12})`, value: holdingSlices.slice(12).reduce((a, s) => a + s.value, 0) }];
+
+  return (
+    <>
+      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} model={data.ai_model} />
+
+      {data.warnings.length > 0 && (
+        <details className="banner">
+          <summary>{data.warnings.length} data warning(s)</summary>
+          <ul>{data.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+        </details>
+      )}
+
+      <Tabs value={tab} onValueChange={setTab} className="mb-5">
+        <TabsList>
+          {["All", ...data.portfolios, ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : [])].map((p) => (
+            <TabsTrigger key={p} value={p}>
+              {p}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      {nw && tab === HOME_TAB ? (
+        <HomeView nw={nw} />
+      ) : nw && tab === NET_WORTH_TAB ? (
+        <NetWorthView nw={nw} investments={investmentTotal} />
+      ) : (
+        <>
+      <StatRow
+        value={totals.value}
+        day={totals.day}
+        dayPct={prevValue ? (totals.day / prevValue) * 100 : null}
+        gain={totals.gain}
+        gainPct={totals.cost ? (totals.gain / totals.cost) * 100 : null}
+        holdings={rows.length}
+      />
+
+      {(data.value_history?.[tab]?.length ?? 0) > 3 && <ValueChart points={data.value_history![tab]} title={tab === "All" ? "Portfolio value" : `${tab} value`} />}
+
+      {tab === "All" && (
+        <div className="card">
+          <div className="topbar">
+            <h2>Allocation</h2>
+            <div className="tabs" style={{ marginBottom: 0, borderBottom: 0 }}>
+              {(["portfolio", "holding"] as const).map((k) => (
+                <button key={k} className={`tab ${allocBy === k ? "active" : ""}`} onClick={() => setAllocBy(k)}>
+                  By {k}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Donut slices={allocBy === "portfolio" ? byPortfolio : byHolding} showReturns />
+          <p className="small muted">Investments only; the home and cars are on the Net worth tab.</p>
+        </div>
+      )}
+
+      <Briefing digest={{ ...data.digest, items: digestItems }} holdings={data.holdings} />
+
+      {rows.length > 1 && (
+        <Heatmap
+          items={rows.map((r) => ({
+            id: r.id,
+            label: /^\d/.test(r.symbol) ? r.name.split(/\s+/)[0] : r.symbol,
+            value: r.value_usd ?? 0,
+            day: r.day_change_pct,
+            total: r.gain_pct,
+            oneYear: r.change_1y_pct ?? null,
+          }))}
+        />
+      )}
+
+      <div className="card">
+        <div className="topbar">
+          <h2>Holdings</h2>
+          <input className="search" placeholder="Filter symbol or name" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                {header("symbol", "Symbol")}
+                <th>Price</th>
+                <th>Qty</th>
+                {header("day_change_usd", "Day change")}
+                {header("gain_usd", "Total gain/loss")}
+                {header("value_usd", "Value")}
+                {header("weight_pct", "Weight")}
+                {header("change_1y_pct", "1Y")}
+                {header("xirr_pct", "XIRR")}
+                <th className="left">3M</th>
+                {header("latest_doc", "AI signal", "left")}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key} onClick={() => router.push(`/company/?id=${encodeURIComponent(r.id)}`)}>
+                  <td>
+                    <div className="sym">{r.symbol}</div>
+                    <div className="name">{r.name}</div>
+                    {tab === "All" && r.portfolios.length > 1 && <div className="name">{r.portfolios.join(" · ")}</div>}
+                  </td>
+                  <td>{money(r.price, r.currency)}</td>
+                  <td>{qty(r.quantity)}</td>
+                  <td className={tone(r.day_change_usd)}>
+                    {signedMoney(r.day_change_usd)}
+                    <div className="small">({pct(r.day_change_pct)})</div>
+                  </td>
+                  <td className={tone(r.gain_usd)}>
+                    {signedMoney(r.gain_usd)}
+                    <div className="small">({pct(r.gain_pct)})</div>
+                  </td>
+                  <td>{moneyBig(r.value_usd)}</td>
+                  <td>{r.weight_pct == null ? "—" : `${r.weight_pct.toFixed(1)}%`}</td>
+                  <td className={tone(r.change_1y_pct)}>{r.change_1y_pct == null ? <span className="muted">—</span> : pct(r.change_1y_pct, 1)}</td>
+                  <td>
+                    <ReturnCell r={r} gainPct={r.gain_pct} />
+                  </td>
+                  <td className="left"><Sparkline data={r.spark} /></td>
+                  <td className="signal">
+                    {r.insight?.thesis_change && <span className="chip thesis">Thesis</span>}
+                    {r.insight?.mode === "ai" && (r.insight.red_flags?.length ?? 0) > 0 && <span className="chip flag">{r.insight.red_flags.length} flag{r.insight.red_flags.length > 1 ? "s" : ""}</span>}
+                    <div className="hl">
+                      {r.insight?.sentiment && <span className={`dot ${r.insight.sentiment}`} />}
+                      {r.insight?.headline || <span className="muted">—</span>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+        </>
+      )}
+    </>
+  );
+}

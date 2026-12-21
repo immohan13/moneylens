@@ -1,0 +1,81 @@
+# MoneyLens
+
+A personal finance dashboard for US and Indian (NSE/BSE) investors. It's like Google Finance, plus the research Google Finance doesn't give you: taste-ranked snippets from earnings call transcripts, quarterly results, investor presentations and annual reports; exchange filings (including insider/promoter disclosures); latest news; XIRR and 1-year returns; allocation, heatmap and value charts; a home and net-worth view with loan amortization; and optional AI insights (including fully local models).
+
+No server required: a Python pipeline writes JSON, and a static Next.js app renders it.
+
+```mermaid
+flowchart LR
+    H[holdings.csv + transactions.csv] --> P[pipeline.build]
+    Y[Yahoo Finance prices] --> P
+    B[BSE filings: transcripts, results, annual reports, SAST] --> P
+    S[SEC EDGAR: 8-K earnings, 10-Q, 10-K/20-F] --> P
+    N[Google News RSS + Yahoo news] --> P
+    T[taste.yaml] --> P
+    L[Optional LLM] --> P
+    P --> J[web/public/data/*.json]
+    J --> W[Next.js static dashboard]
+```
+
+## Quick start (manual, local)
+
+Prerequisites: Python 3.12+ and Node.js 20+.
+
+```powershell
+git clone https://github.com/immohan13/moneylens.git
+cd moneylens
+cd web; npm ci; cd ..          # one-time web dependencies
+copy .env.example .env         # optional: AI provider, SEC_USER_AGENT
+.\run.ps1                      # full refresh + build, then serves http://localhost:3000
+.\run.ps1 -ServeOnly           # just serve the last build
+.\run.ps1 -Quick               # prices + news only (seconds instead of minutes)
+.\run.ps1 -Only AAPL,INFY
+```
+
+Out of the box it runs on the sample files (`*.example.csv`, `*.example.yaml`). To use your own data, create `holdings.csv`, `transactions.csv`, `personal.yaml` and `taste.yaml` next to them (same format); your files take priority and are git-ignored.
+
+The first full run downloads every transcript and annual report (roughly 15 minutes for 60 holdings). Extracted text and AI results are cached in `.cache/`, so later runs only process new filings.
+
+> [!NOTE]
+> Only the one-time `npm ci` in `web/` needs npm registry access. `run.ps1` invokes Next.js with `node` directly and serves with Python's `http.server`, so it never calls npm, npx or the registry (`web/.npmrc` also disables npm's update check). If your device blocks the public npm registry, point npm at your organization's approved feed before that first install.
+
+## Your data
+
+| File | Purpose |
+| --- | --- |
+| `holdings.csv` | Snapshot: `portfolio,symbol,exchange,name,quantity,avg_cost,cost_basis_usd`. `exchange` is `US`, `NSE` or `BSE` (BSE uses the numeric scrip code). Use `avg_cost` in the stock's currency or `cost_basis_usd`. Optional `bse_code` column for NSE symbols the BSE lookup can't resolve. Tabs appear in the order portfolios first appear in this file. Optional columns for non-stock holdings: `type` (`equity`, `commodity`, `fund`), `yf_symbol` (Yahoo ticker override, e.g. `GC=F` for gold), `price` / `prev_close` (manual price for funds with no public feed, such as 401k collective trusts) and `news_query`. For XIRR on holdings without a transaction history, add `first_buy` (YYYY-MM-DD, treated as one purchase) or `contrib_start` (YYYY-MM, cost spread as equal monthly contributions); both are marked approximate. |
+| `transactions.csv` | Google Finance transaction export (`Portfolio,Asset Name,Ticker,Type,Date,Shares,Price…,Total…`). When its net share count matches the snapshot it supplies the exact average cost, first-buy date and lot history; otherwise the snapshot wins and a warning is shown. Add an undated `UNTRACKED` row (shares + total cost) for older buys missing from the export. |
+| `taste.yaml` | What you care about. Topics and keywords rank snippets; `profile` steers the AI. |
+| `personal.yaml` | Optional home, vehicles and loans for the Home and Net worth tabs (principal/interest paid to date via amortization). See `personal.example.yaml`. |
+
+Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
+
+## AI insights
+
+Any OpenAI-compatible endpoint works. Set `LLM_MODEL`, `LLM_API_KEY` and (if not OpenAI) `LLM_BASE_URL` in `.env`; see `.env.example` for Gemini, Azure AI Foundry and Ollama examples. Without them the app still works and shows keyword-ranked snippets.
+
+Each company gets one LLM call (headline, sentiment, thesis-change flag, key points with verbatim quotes, red flags, what to watch) plus one portfolio-level briefing. Quotes the model returns are checked against the source snippets and dropped if they don't match verbatim.
+
+## Sources and limits
+
+- **India:** BSE corporate announcements provide earnings call transcripts (filed under SEBI LODR Reg. 30), results, investor presentations and SAST/insider disclosures. Annual reports come from BSE's annual report listing. Scanned PDFs can't be text-extracted; the original link is always shown.
+- **US:** SEC EDGAR provides the latest 8-K earnings release (exhibit 99.1), 10-Q and 10-K/20-F. Full call transcripts for US companies aren't freely published, so they aren't included.
+- **Prices:** Yahoo Finance via `yfinance` (end-of-day plus last trade), with a BSE quote fallback. These are unofficial endpoints, suitable for personal use.
+
+## Running it automatically
+
+| Option | Cost | Notes |
+| --- | --- | --- |
+| Manual: `.\run.ps1` | Free | Simplest; data is as fresh as your last run. |
+| Windows Task Scheduler running `.\run.ps1 -NoServe` | Free | Machine must be on. View with `.\run.ps1 -ServeOnly`. |
+| GitHub Actions (`.github/workflows/refresh.yml`) | Free for private repos within included minutes | Runs weekdays at 22:30 UTC or on demand. Put the CSVs in the `HOLDINGS_CSV` / `TRANSACTIONS_CSV` secrets and the key in `LLM_API_KEY`. The built site is uploaded as a run artifact; view it locally with `python -m http.server --directory <unzipped folder>`. |
+| GitHub Pages (set repo variable `DEPLOY_PAGES=true`) | Free | Zero-click viewing, but Pages sites are public on Free/Pro plans even for private repos; only use with data you're comfortable exposing. |
+
+> [!WARNING]
+> Keep this project outside OneDrive/SharePoint. Python and Node dependencies ship `.pem` certificate bundles that trigger data-loss-prevention alerts, and your holdings are personal data.
+
+## Tests
+
+```powershell
+.\.venv\Scripts\python -m pytest -q tests
+```

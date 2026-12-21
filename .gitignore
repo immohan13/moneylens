@@ -1,0 +1,18 @@
+.venv/
+.cache/
+.env
+__pycache__/
+node_modules/
+web/.next/
+web/out/
+*.pem
+*.key
+*.pfx
+# Personal data: keep out of git. In GitHub Actions supply them via HOLDINGS_CSV / TRANSACTIONS_CSV secrets.
+holdings.csv
+transactions.csv
+web/public/data/
+web/next-env.d.ts
+*.tsbuildinfo
+personal.yaml
+taste.yaml

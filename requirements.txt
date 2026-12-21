@@ -1,0 +1,9 @@
+yfinance==1.8.0
+requests==2.34.2
+feedparser==6.0.14
+pypdf==7.3.0
+openai==3.65.0
+python-dotenv==1.2.4
+beautifulsoup4==4.15.0
+PyYAML==6.0.4
+pytest

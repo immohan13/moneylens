@@ -1,0 +1,6 @@
+Portfolio,Asset Name,Ticker,Type,Date,Shares,Price Per Share (USD),Total Cost (USD),Currency
+US Stocks,Apple Inc,NASDAQ:AAPL,BUY,2025-03-10,25,175.00,4375.00,
+US Stocks,Apple Inc,NASDAQ:AAPL,BUY,2025-09-15,15,188.33,2825.00,
+US Stocks,Microsoft Corp,NASDAQ:MSFT,BUY,2025-05-02,25,390.00,9750.00,
+US Stocks,Alphabet Inc,NASDAQ:GOOGL,BUY,2025-02-20,30,140.00,4200.00,
+India,Infosys Ltd,NSE:INFY,BUY,2025-06-12,150,1450,217500,INR

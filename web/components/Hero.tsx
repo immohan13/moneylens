@@ -1,0 +1,60 @@
+import { Activity, Layers, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { ago, moneyBig, pct, signedMoney } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export function Hero({ value, generatedAt, usdInr, model }: { value: number; generatedAt: string; usdInr: number; model: string }) {
+  return (
+    <header className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
+      <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-white/10 blur-2xl" />
+      <div className="pointer-events-none absolute -bottom-20 left-1/3 size-56 rounded-full bg-teal-300/20 blur-3xl" />
+      <div className="relative flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="text-xs font-semibold tracking-widest text-white/70 uppercase">Portfolio Tracker</div>
+          <div className="mt-1 text-4xl font-bold tracking-tight">{moneyBig(value)}</div>
+          <div className="mt-1 text-sm text-white/75">
+            Updated {ago(generatedAt)} · USD/INR {usdInr.toFixed(2)} · Insights: {model}
+          </div>
+        </div>
+        <ThemeToggle />
+      </div>
+    </header>
+  );
+}
+
+const ICONS = { value: Wallet, day: Activity, gain: TrendingUp, loss: TrendingDown, holdings: Layers };
+const GRADIENTS: Record<string, string> = {
+  value: "from-indigo-500 to-violet-500",
+  day: "from-sky-500 to-cyan-400",
+  gain: "from-emerald-500 to-teal-400",
+  loss: "from-rose-500 to-orange-400",
+  holdings: "from-amber-500 to-orange-400",
+};
+
+export function StatCard({ kind, label, value, sub, tone }: { kind: keyof typeof ICONS; label: string; value: string; sub?: string; tone?: "up" | "down" | "" }) {
+  const Icon = ICONS[kind];
+  return (
+    <div className="flex items-center gap-3.5 rounded-2xl border border-line bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+      <div className={cn("grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-white shadow-md", GRADIENTS[kind])}>
+        <Icon size={20} />
+      </div>
+      <div className="min-w-0">
+        <div className="text-[11px] font-semibold tracking-wider text-muted uppercase">{label}</div>
+        <div className={cn("truncate text-xl font-bold tracking-tight", tone === "up" && "text-up", tone === "down" && "text-down")}>{value}</div>
+        {sub && <div className={cn("text-xs font-medium", tone === "up" && "text-up", tone === "down" && "text-down", !tone && "text-muted")}>{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function StatRow({ value, day, dayPct, gain, gainPct, holdings }: { value: number; day: number; dayPct: number | null; gain: number; gainPct: number | null; holdings: number }) {
+  const t = (v: number) => (v > 0 ? "up" : v < 0 ? "down" : "");
+  return (
+    <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+      <StatCard kind="value" label="Value" value={moneyBig(value)} />
+      <StatCard kind="day" label="Day change" value={signedMoney(day)} sub={pct(dayPct)} tone={t(day)} />
+      <StatCard kind={gain >= 0 ? "gain" : "loss"} label="Total gain/loss" value={signedMoney(gain)} sub={pct(gainPct)} tone={t(gain)} />
+      <StatCard kind="holdings" label="Holdings" value={String(holdings)} />
+    </div>
+  );
+}

@@ -1,0 +1,51 @@
+<#
+.SYNOPSIS
+  Refresh portfolio data and open the dashboard.
+.EXAMPLE
+  .\run.ps1                 # full refresh (prices, news, filings, transcripts, AI), build, serve on :3000
+  .\run.ps1 -Quick          # prices + news only (keeps previously extracted documents)
+  .\run.ps1 -Only AAPL,INFY   # refresh just these symbols
+  .\run.ps1 -NoServe        # refresh data only
+  .\run.ps1 -ServeOnly      # just serve the last build
+.NOTES
+  Runs Next.js via node directly (no npm/npx), so after the one-time install nothing contacts the
+  npm registry. Serving uses Python's http.server.
+#>
+param(
+    [switch]$Quick,
+    [string[]]$Only,
+    [switch]$NoAI,
+    [switch]$NoServe,
+    [switch]$ServeOnly,
+    [int]$Port = 3000
+)
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+$env:NEXT_TELEMETRY_DISABLED = "1"
+
+if (-not (Test-Path .venv)) {
+    python -m venv .venv
+    .\.venv\Scripts\python -m pip install -q -r requirements.txt
+}
+if (-not (Test-Path web\node_modules\next\dist\bin\next)) {
+    throw "web\node_modules is missing. Install once with 'cd web; npm ci' from a network/feed your IT policy allows (see README)."
+}
+
+if (-not $ServeOnly) {
+    $pipelineArgs = @()
+    if ($Quick) { $pipelineArgs += "--no-docs" }
+    if ($NoAI) { $pipelineArgs += "--no-ai" }
+    if ($Only) { $pipelineArgs += "--only"; $pipelineArgs += $Only }
+
+    .\.venv\Scripts\python -m pipeline.build @pipelineArgs
+    if ($LASTEXITCODE -ne 0) { throw "pipeline failed" }
+
+    Push-Location web
+    try {
+        node node_modules\next\dist\bin\next build
+        if ($LASTEXITCODE -ne 0) { throw "next build failed" }
+    } finally { Pop-Location }
+}
+
+if ($NoServe) { return }
+.\.venv\Scripts\python -m pipeline.serve --port $Port

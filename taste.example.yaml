@@ -1,0 +1,40 @@
+# Sample taste profile. Copy to taste.yaml (git-ignored) and make it yours.
+# Your investing "taste". The pipeline ranks snippets from transcripts, annual reports and filings
+# by these topics, and the AI uses `profile` + `topics` to decide what is worth surfacing.
+# Edit freely; changing this file invalidates cached AI insights on the next run.
+
+profile: |
+  Long-term investor in US and Indian equities. I care most about changes in management guidance,
+  revenue and margin trajectory, capex and order book visibility, balance-sheet/debt,
+  promoter and insider activity, and red flags. Surface anything that would change my thesis.
+  Be concise, skeptical, quantify where the source gives numbers, and never invent facts.
+
+topics:
+  guidance:
+    label: Guidance
+    weight: 3
+    keywords: [guidance, outlook, expect, expects, expected, target, targeting, aspire, reiterate, reaffirm, raised, lowered, going forward, next year, visibility, FY27, FY28, full year, medium term]
+  growth_margins:
+    label: Revenue & margins
+    weight: 2
+    keywords: [revenue, sales, top line, topline, growth, margin, margins, EBITDA, gross margin, operating margin, PAT, net profit, realisation, realization, pricing, volume, mix, operating leverage]
+  capex_orders:
+    label: Capex & order book
+    weight: 2.5
+    keywords: [capex, capital expenditure, capacity, expansion, greenfield, brownfield, commissioning, commissioned, utilisation, utilization, order book, order inflow, orderbook, backlog, pipeline, RPO, bookings, new plant]
+  debt:
+    label: Debt & cash
+    weight: 2
+    keywords: [debt, borrowing, borrowings, leverage, net debt, net cash, interest cost, finance cost, refinance, repay, repayment, free cash flow, cash flow, working capital, receivables, inventory days]
+  insider:
+    label: Promoter / insider
+    weight: 2.5
+    keywords: [promoter, promoters, pledge, pledged, stake, insider, buyback, dilution, QIP, preferential, warrants, ESOP, open offer, block deal, SAST]
+  red_flags:
+    label: Red flag
+    weight: 3
+    keywords: [impairment, write-off, write off, writedown, write-down, headwind, headwinds, delay, delayed, litigation, warning letter, Form 483, import alert, OAI, auditor, resigned, resignation, qualified opinion, default, downgrade, investigation, recall, slowdown, decline, declined, weak, weakness, pressure, attrition, penalty]
+  thesis:
+    label: Thesis change
+    weight: 2.5
+    keywords: [acquisition, acquire, merger, demerger, divest, divestment, approval, approved, launch, launched, contract, partnership, CEO, CFO, managing director, restructuring, strategy, new segment, exit]

@@ -1,0 +1,46 @@
+# Sample home, vehicles and loans for the Home and Net worth tabs. Copy to personal.yaml (git-ignored).
+# Update `estimates` and loan `balance` from your lender / Redfin / Zillow whenever you like.
+
+home:
+  name: Home
+  purchase_price: 500000
+  purchase_date: 2024-06-01
+  down_payment: 100000        # 20%
+  estimates:                  # online estimates; value shown is their average
+    - {source: Redfin, value: 520000, as_of: 2026-12-01}
+    - {source: Zillow, value: 510000, as_of: 2026-12-01}
+  monthly_costs:
+    hoa: 300
+    property_tax: 450
+
+vehicles:
+  - name: Sedan
+    purchase_price: 30000
+    purchase_date: 2024-01-15
+    loan: car
+  - name: Hatchback (used)
+    purchase_price: 15000
+    purchase_date: 2025-03-01
+depreciation_per_year: 0.15
+
+loans:
+  - id: mortgage
+    name: Mortgage
+    secures: home
+    original_amount: 400000
+    rate_pct: 6.0
+    term_months: 360
+    first_payment: 2024-08-01
+    payment: 2398.20
+    balance: 389850.00
+    balance_as_of: 2026-12-01
+  - id: car
+    name: Car loan
+    secures: vehicle
+    original_amount: 30000
+    rate_pct: 4.0
+    term_months: 60
+    first_payment: 2024-02-15
+    payment: 552.50
+    balance: 13900.00
+    balance_as_of: 2026-12-01

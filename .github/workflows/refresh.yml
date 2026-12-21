@@ -1,0 +1,109 @@
+# Daily refresh without running a server.
+#
+# Privacy: GitHub Pages sites are PUBLIC on Free/Pro plans even when the repo is private, so Pages
+# deployment is opt-in (repo variable DEPLOY_PAGES=true). By default the built dashboard is uploaded
+# as a workflow artifact: download it from the run and serve it with `python -m http.server`.
+#
+# Secrets (Settings > Secrets and variables > Actions):
+#   LLM_API_KEY                       optional, enables AI insights
+#   HOLDINGS_CSV / TRANSACTIONS_CSV   optional, file contents; lets you keep holdings out of the repo
+# Variables: LLM_MODEL, LLM_BASE_URL, LLM_MIN_INTERVAL, SEC_USER_AGENT, DEPLOY_PAGES
+
+name: refresh
+
+on:
+  schedule:
+    - cron: "30 22 * * 1-5" # 22:30 UTC weekdays: after the US close; India closed since 10:00 UTC
+  workflow_dispatch:
+    inputs:
+      quick:
+        description: "Prices + news only (skip documents)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+      LLM_MIN_INTERVAL: ${{ vars.LLM_MIN_INTERVAL || '0' }}
+      SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT || 'moneylens personal-research admin@example.com' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Holdings from secrets (if provided)
+        env:
+          HOLDINGS_CSV: ${{ secrets.HOLDINGS_CSV }}
+          TRANSACTIONS_CSV: ${{ secrets.TRANSACTIONS_CSV }}
+        run: |
+          if [ -n "$HOLDINGS_CSV" ]; then printf '%s\n' "$HOLDINGS_CSV" > holdings.csv; fi
+          if [ -n "$TRANSACTIONS_CSV" ]; then printf '%s\n' "$TRANSACTIONS_CSV" > transactions.csv; fi
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Restore document/LLM cache
+        uses: actions/cache@v6
+        with:
+          path: .cache
+          key: pipeline-cache-${{ github.run_id }}
+          restore-keys: pipeline-cache-
+
+      - run: pip install -r requirements.txt
+
+      - name: Build data
+        run: python -m pipeline.build ${{ inputs.quick && '--no-docs' || '' }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build site
+        working-directory: web
+        env:
+          BASE_PATH: ${{ vars.DEPLOY_PAGES == 'true' && format('/{0}', github.event.repository.name) || '' }}
+        run: |
+          npm ci --no-fund --no-audit
+          npm run build
+
+      - name: Upload dashboard artifact
+        if: vars.DEPLOY_PAGES != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dashboard
+          path: web/out
+          retention-days: 7
+
+      - name: Upload Pages artifact
+        if: vars.DEPLOY_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/out
+
+  deploy:
+    if: vars.DEPLOY_PAGES == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
