@@ -54,7 +54,17 @@ The first full run downloads every transcript and annual report (roughly 15 minu
 | `taste.yaml` | What you care about. Topics and keywords rank snippets; `profile` steers the AI. |
 | `personal.yaml` | Optional home, vehicles and loans for the Home and Net worth tabs (principal/interest paid to date via amortization). See `personal.example.yaml`. |
 
-Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
+Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `portfolios.json`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
+
+### Privacy guard
+
+Turn on the bundled git hooks once per clone:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+`pre-commit` blocks any commit that stages a personal file or adds a portfolio name, ticker, company name or `personal.yaml` value taken from your own data files. `pre-push` re-checks every commit that isn't on a remote yet. The term list is built from your files at check time, so the checker itself contains none of your data. Audit the whole history any time with `python -m pipeline.privacy_check --history`.
 
 ## AI insights
 
@@ -74,7 +84,7 @@ Each company gets one LLM call (headline, sentiment, thesis-change flag, key poi
 | --- | --- | --- |
 | Manual: `.\run.ps1` | Free | Simplest; data is as fresh as your last run. |
 | Windows Task Scheduler running `.\run.ps1 -NoServe` | Free | Machine must be on. View with `.\run.ps1 -ServeOnly`. |
-| GitHub Actions (`.github/workflows/refresh.yml`) | Free for private repos within included minutes | Runs weekdays at 22:30 UTC or on demand. Put the CSVs in the `HOLDINGS_CSV` / `TRANSACTIONS_CSV` secrets and the key in `LLM_API_KEY`. The built site is uploaded as a run artifact; view it locally with `python -m http.server --directory <unzipped folder>`. |
+| GitHub Actions (`.github/workflows/refresh.yml`) | Free for private repos within included minutes | Runs on demand (add a `schedule` trigger in a private copy for daily runs). Put the CSVs in the `HOLDINGS_CSV` / `TRANSACTIONS_CSV` secrets and the key in `LLM_API_KEY`; the workflow refuses to run with those secrets on a public repo, because anyone can download its artifacts. The built site is uploaded as a run artifact; view it locally with `python -m http.server --directory <unzipped folder>`. |
 | GitHub Pages (set repo variable `DEPLOY_PAGES=true`) | Free | Zero-click viewing, but Pages sites are public on Free/Pro plans even for private repos; only use with data you're comfortable exposing. |
 
 > [!WARNING]

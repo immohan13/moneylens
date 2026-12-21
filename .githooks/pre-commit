@@ -1,0 +1,11 @@
+#!/bin/sh
+# Blocks commits that touch personal data files or contain names/tickers/values from them.
+# Enable once per clone: git config core.hooksPath .githooks
+cd "$(git rev-parse --show-toplevel)" || exit 1
+for py in .venv/Scripts/python.exe .venv/bin/python python3 python; do
+  if [ -x "$py" ] || command -v "$py" >/dev/null 2>&1; then
+    exec "$py" -m pipeline.privacy_check --staged
+  fi
+done
+echo "pre-commit: Python not found; privacy check could not run" >&2
+exit 1

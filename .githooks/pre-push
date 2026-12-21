@@ -1,0 +1,10 @@
+#!/bin/sh
+# Re-checks the commits about to leave this machine.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+for py in .venv/Scripts/python.exe .venv/bin/python python3 python; do
+  if [ -x "$py" ] || command -v "$py" >/dev/null 2>&1; then
+    exec "$py" -m pipeline.privacy_check --outgoing
+  fi
+done
+echo "pre-push: Python not found; privacy check could not run" >&2
+exit 1

@@ -1,19 +1,20 @@
-# Daily refresh without running a server.
+# On-demand refresh without running a server.
 #
-# Privacy: GitHub Pages sites are PUBLIC on Free/Pro plans even when the repo is private, so Pages
-# deployment is opt-in (repo variable DEPLOY_PAGES=true). By default the built dashboard is uploaded
-# as a workflow artifact: download it from the run and serve it with `python -m http.server`.
+# Privacy: on a PUBLIC repo, run artifacts and Pages sites can be downloaded by anyone, so this workflow
+# refuses to run when HOLDINGS_CSV / TRANSACTIONS_CSV secrets are set on a public repo. Use it with your own
+# data only from a PRIVATE copy. Pages deployment is opt-in (repo variable DEPLOY_PAGES=true) and Pages sites
+# are public on Free/Pro plans even when the repo is private. By default the built dashboard is uploaded as a
+# workflow artifact: download it from the run and serve it with `python -m http.server`.
 #
 # Secrets (Settings > Secrets and variables > Actions):
 #   LLM_API_KEY                       optional, enables AI insights
-#   HOLDINGS_CSV / TRANSACTIONS_CSV   optional, file contents; lets you keep holdings out of the repo
+#   HOLDINGS_CSV / TRANSACTIONS_CSV   optional, file contents (private repos only)
 # Variables: LLM_MODEL, LLM_BASE_URL, LLM_MIN_INTERVAL, SEC_USER_AGENT, DEPLOY_PAGES
+# To refresh daily in a private copy, add:  schedule: [{cron: "30 22 * * 1-5"}]
 
 name: refresh
 
 on:
-  schedule:
-    - cron: "30 22 * * 1-5" # 22:30 UTC weekdays: after the US close; India closed since 10:00 UTC
   workflow_dispatch:
     inputs:
       quick:
@@ -45,7 +46,12 @@ jobs:
         env:
           HOLDINGS_CSV: ${{ secrets.HOLDINGS_CSV }}
           TRANSACTIONS_CSV: ${{ secrets.TRANSACTIONS_CSV }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
+          if [ -n "$HOLDINGS_CSV$TRANSACTIONS_CSV" ] && [ "$REPO_PRIVATE" != "true" ]; then
+            echo "::error::Personal holdings secrets are set on a public repo; artifacts would expose them. Use a private copy."
+            exit 1
+          fi
           if [ -n "$HOLDINGS_CSV" ]; then printf '%s\n' "$HOLDINGS_CSV" > holdings.csv; fi
           if [ -n "$TRANSACTIONS_CSV" ]; then printf '%s\n' "$TRANSACTIONS_CSV" > transactions.csv; fi
 
