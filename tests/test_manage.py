@@ -61,14 +61,26 @@ def test_transactions_keep_holding_quantity_in_sync(root):
     manage.holding_upsert("P", {"symbol": "AAPL", "exchange": "US", "quantity": "5", "avg_cost": "150"}, root=root)
     manage.txn_add("P", {"symbol": "AAPL", "exchange": "US", "type": "BUY", "date": "2026-01-02", "shares": "3", "price": "160"}, root=root)
     assert rows(root / "holdings.csv")[0]["quantity"] == "8"
+    assert rows(root / "holdings.csv")[0]["avg_cost"] == "153.7500"  # (5*150 + 3*160) / 8
     t = manage.state(root)["portfolios"][0]["transactions"][0]
     assert (t["Ticker"], t["Total Cost (USD)"]) == ("NYSE:AAPL", "480.00")
     manage.txn_delete(t["id"], root=root)
-    assert rows(root / "holdings.csv")[0]["quantity"] == "5"
+    assert (rows(root / "holdings.csv")[0]["quantity"], rows(root / "holdings.csv")[0]["avg_cost"]) == ("5", "150.0000")
     with pytest.raises(ManageError):
         manage.txn_add("P", {"symbol": "AAPL", "exchange": "US", "type": "HOLD", "date": "2026-01-02", "shares": "1", "price": "1"}, root=root)
     with pytest.raises(ManageError):
         manage.txn_add("P", {"symbol": "AAPL", "exchange": "US", "type": "BUY", "date": "2999-01-01", "shares": "1", "price": "1"}, root=root)
+
+
+def test_inr_trades_update_usd_cost_basis(root, monkeypatch):
+    monkeypatch.setattr(manage, "_usd_inr", lambda: 80.0)
+    manage.holding_upsert("India", {"symbol": "INFY", "exchange": "NSE", "quantity": "10", "cost_basis_usd": "200"}, root=root)
+    manage.txn_add("India", {"symbol": "INFY", "exchange": "NSE", "type": "BUY", "date": "2026-01-02", "shares": "10", "price": "1600"}, root=root)
+    h = rows(root / "holdings.csv")[0]
+    assert (h["quantity"], h["cost_basis_usd"]) == ("20", "400.00")  # + 16000 INR / 80
+    manage.txn_add("India", {"symbol": "INFY", "exchange": "NSE", "type": "SELL", "date": "2026-01-03", "shares": "5", "price": "2000"}, root=root)
+    h = rows(root / "holdings.csv")[0]
+    assert (h["quantity"], h["cost_basis_usd"]) == ("15", "300.00")  # average cost unchanged by a sale
 
 
 def test_inr_transaction_currency(root):

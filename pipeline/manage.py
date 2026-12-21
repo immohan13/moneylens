@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from . import bse
-from .config import CACHE, ROOT
+from .config import CACHE, OUT, ROOT
 from .importer import HOLDINGS_HEADER, TXN_HEADER, VALID_PORTFOLIO
 
 LOCK = threading.Lock()
@@ -270,18 +270,43 @@ def holding_delete(portfolio: str, exchange: str, symbol: str, root: Path = ROOT
 
 # ---------- transactions ----------
 
-def _adjust_holding_qty(root: Path, portfolio: str, exch: str, sym: str, delta: float) -> None:
-    """Keep a holdings row (if any) in step with added/removed trades so quantities don't drift apart."""
+def _usd_inr() -> float | None:
+    try:
+        return float(json.loads((OUT / "portfolio.json").read_text(encoding="utf-8"))["usd_inr"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _adjust_holding(root: Path, portfolio: str, exch: str, sym: str, delta: float, cost_delta: float | None) -> None:
+    """Keep a holdings row (if any) in step with added/removed trades so quantity and cost don't drift apart.
+
+    cost_delta is in the stock's own currency (a buy's shares x price); None scales cost with quantity
+    (sells), which keeps the average cost unchanged.
+    """
     p = _paths(root)
     if not p["holdings"].exists():
         return
     cols, holdings = _read_csv(p["holdings"], HOLDINGS_HEADER)
     for h in holdings:
         if h["portfolio"] == portfolio and (h.get("exchange") or "US").upper() == exch and h["symbol"].upper() == sym:
-            q = max(0.0, float(h.get("quantity") or 0) + delta)
+            old = float(h.get("quantity") or 0)
+            q = max(0.0, old + delta)
             h["quantity"] = f"{q:g}"
             if q == 0:
                 holdings.remove(h)
+            elif h.get("avg_cost"):
+                if cost_delta is not None:
+                    h["avg_cost"] = f"{max(0.0, old * float(h['avg_cost']) + cost_delta) / q:.4f}"
+            elif h.get("cost_basis_usd"):
+                basis = float(h["cost_basis_usd"])
+                if cost_delta is None:
+                    basis = basis * q / old if old else basis
+                else:
+                    fx = 1.0 if exch == "US" else _usd_inr()
+                    if not fx:
+                        raise ManageError("USD/INR rate unknown; refresh the dashboard once, then retry")
+                    basis += cost_delta / fx
+                h["cost_basis_usd"] = f"{max(0.0, basis):.2f}"
             _write_csv(p["holdings"], cols, holdings)
             return
 
@@ -313,7 +338,8 @@ def txn_add(portfolio: str, data: dict, root: Path = ROOT) -> None:
     cols, txns = _read_csv(p["transactions"], TXN_HEADER)
     txns.append(row)
     _write_csv(p["transactions"], cols, sorted(txns, key=lambda t: (t["Portfolio"], t["Date"]), reverse=False))
-    _adjust_holding_qty(root, portfolio, exch if exch != "BSE" else "BSE", sym, float(shares) * (1 if side == "BUY" else -1))
+    buy = side == "BUY"
+    _adjust_holding(root, portfolio, exch, sym, float(shares) * (1 if buy else -1), float(shares) * float(price) if buy else None)
     _, holdings = _read_csv(p["holdings"], HOLDINGS_HEADER)
     _save_order(p, _order(p, holdings, txns))
 
@@ -328,9 +354,11 @@ def txn_delete(txn_id: str, root: Path = ROOT) -> None:
     _write_csv(p["transactions"], cols, txns)
     prefix, _, sym = hit["Ticker"].partition(":")
     exch = {"NSE": "NSE", "BOM": "BSE", "BSE": "BSE"}.get(prefix.upper(), "US")
-    sign = -1 if hit["Type"].upper() in ("BUY", "BOUGHT") else 1
-    if hit["Type"].upper() in ("BUY", "BOUGHT", "SELL", "SOLD"):
-        _adjust_holding_qty(root, hit["Portfolio"], exch, sym.upper(), sign * float(hit["Shares"] or 0))
+    buy = hit["Type"].upper() in ("BUY", "BOUGHT")
+    if buy or hit["Type"].upper() in ("SELL", "SOLD"):
+        shares = float(hit["Shares"] or 0)
+        cost = float(hit.get("Total Cost (USD)") or 0) or shares * float(hit.get("Price Per Share (USD)") or 0)
+        _adjust_holding(root, hit["Portfolio"], exch, sym.upper(), -shares if buy else shares, -cost if buy else None)
 
 
 # ---------- personal (home / vehicles / loans) ----------
