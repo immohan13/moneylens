@@ -3,6 +3,7 @@
 Terms are read at check time from your own (git-ignored) data files, so this script never contains them:
 portfolio names, symbols, company names, yf symbols from holdings.csv / transactions.csv / portfolios.json,
 and text values from personal.yaml. Words that already appear in the committed *.example.* samples are skipped.
+Anything shaped like a login token, API key, password or private key is blocked too, whatever its source.
 
   --staged   (default, used by the pre-commit hook) checks staged file paths and added lines
   --outgoing (used by the pre-push hook) checks local commits not yet on any remote
@@ -22,6 +23,13 @@ PRIVATE_PATHS = re.compile(
     r"(^|/)(holdings\.csv|transactions\.csv|personal\.yaml|taste\.yaml|portfolios\.json|\.env)$"
     r"|^web/public/data/|^web/out/|^\.cache/"
 )
+SECRETS = {
+    "login token (JWT)": r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}",
+    "GitHub token": r"gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}",
+    "API key": r"(?<![A-Za-z0-9])(?:sk-[\w-]{20,}|AIza[\w-]{30,}|AKIA[A-Z0-9]{16})",
+    "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "credential value": r"(?i)(?:access_token|refresh_token|api_key|api_secret|jwt_secret|client_secret|password)[\"']?\s*[:=]\s*[\"']?(?=[\w./+-]*\d)[\w./+-]{16,}",
+}
 EXAMPLES = ["holdings.example.csv", "transactions.example.csv", "personal.example.yaml", "taste.example.yaml"]
 # Too generic to flag on their own (column names, exchanges, asset kinds).
 COMMON = {
@@ -76,6 +84,11 @@ def find_leaks(text: str, terms: set[str]) -> list[str]:
     return sorted({m.group(1) for m in pattern.finditer(text)}, key=str.lower)
 
 
+def find_secrets(text: str) -> list[str]:
+    """Kinds of secrets found; never the values, so the report itself doesn't leak them."""
+    return [kind for kind, rx in SECRETS.items() if re.search(rx, text)]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--history", action="store_true")
@@ -97,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     problems += [f"personal file: {p}" for p in sorted(paths) if PRIVATE_PATHS.search(p.replace("\\", "/"))]
     leaks = find_leaks(text, private_terms())
     problems += [f"personal term: {t}" for t in leaks]
+    problems += [f"secret: {kind}" for kind in find_secrets(text)]
 
     if problems:
         print("Privacy check FAILED - personal data would reach git:", file=sys.stderr)

@@ -65,7 +65,7 @@ Turn on the bundled git hooks once per clone:
 git config core.hooksPath .githooks
 ```
 
-`pre-commit` blocks any commit that stages a personal file or adds a portfolio name, ticker, company name or `personal.yaml` value taken from your own data files. `pre-push` re-checks every commit that isn't on a remote yet. The term list is built from your files at check time, so the checker itself contains none of your data. Audit the whole history any time with `python -m pipeline.privacy_check --history`.
+`pre-commit` blocks any commit that stages a personal file or adds a portfolio name, ticker, company name or `personal.yaml` value taken from your own data files, or anything shaped like a login token, API key, password or private key. `pre-push` re-checks every commit that isn't on a remote yet. The term list is built from your files at check time, so the checker itself contains none of your data. Audit the whole history any time with `python -m pipeline.privacy_check --history`.
 
 ## AI insights
 

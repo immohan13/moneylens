@@ -21,3 +21,12 @@ def test_find_leaks_matches_whole_words_case_insensitively():
     terms = {"ZZQX", "Family Fund"}
     assert privacy_check.find_leaks("buy zzqx in family fund", terms) == ["family fund", "zzqx"]
     assert privacy_check.find_leaks("ZZQXY and Family Funds", terms) == []
+
+
+def test_find_secrets_flags_credentials_but_not_code():
+    # Built from parts so this file doesn't trip the check itself.
+    jwt = ".".join(["ey" + "JhbGciOiJIUzI1", "a" * 12, "b" * 12])
+    assert privacy_check.find_secrets(f"Authorization: Bearer {jwt}") == ["login token (JWT)"]
+    assert privacy_check.find_secrets("KITE_API_" + "SECRET=" + "abc123def456ghi789") == ["credential value"]
+    assert privacy_check.find_secrets("gh" + "p_" + "A1" * 18) == ["GitHub token"]
+    assert privacy_check.find_secrets('token = r.json()["access_token"]\nLLM_API_KEY: ${{ secrets.LLM_API_KEY }}\npassword=""') == []
