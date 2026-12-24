@@ -289,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     portfolio = {
         "generated_at": now,
         "usd_inr": round(usd_inr, 4),
+        "usd_inr_change": prices.FX_CHANGE,
         "ai_model": llm.label,
         "taste": {k: t["label"] for k, t in taste["topics"].items()},
         "warnings": warnings,

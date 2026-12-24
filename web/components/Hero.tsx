@@ -4,7 +4,16 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { ago, moneyBig, pct, signedMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export function Hero({ value, generatedAt, usdInr }: { value: number; generatedAt: string; usdInr: number }) {
+function FxChange({ label, value }: { label: string; value?: number | null }) {
+  if (value == null) return null;
+  return (
+    <span className={cn("font-semibold", value > 0 && "text-emerald-200", value < 0 && "text-rose-200")}>
+      {pct(value)} <span className="font-normal text-white/90">{label}</span>
+    </span>
+  );
+}
+
+export function Hero({ value, generatedAt, usdInr, fxChange }: { value: number; generatedAt: string; usdInr: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
   return (
     <header className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
       <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-white/10 blur-2xl" />
@@ -33,7 +42,11 @@ export function Hero({ value, generatedAt, usdInr }: { value: number; generatedA
             </Link>
             <ThemeToggle />
           </div>
-          <div className="text-sm text-white/90 tabular-nums">USD/INR {usdInr.toFixed(2)}</div>
+          <div className="flex flex-wrap items-baseline justify-end gap-x-3 text-sm tabular-nums">
+            <b className="text-base font-bold">USD/INR {usdInr.toFixed(2)}</b>
+            <FxChange label="1D" value={fxChange?.day_pct} />
+            <FxChange label="1Y" value={fxChange?.year_pct} />
+          </div>
         </div>
       </div>
     </header>

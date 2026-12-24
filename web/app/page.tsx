@@ -121,7 +121,7 @@ export default function Home() {
 
   return (
     <>
-      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} />
+      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} />
 
       {data.warnings.length > 0 && (
         <details className="banner">

@@ -10,6 +10,8 @@ log = logging.getLogger(__name__)
 
 # Weekly USD/INR closes from the last fetch_quotes call (date -> rate).
 FX_HISTORY: dict[str, float] = {}
+# USD/INR change vs the previous daily close and vs a year ago, from the same call.
+FX_CHANGE: dict[str, float | None] = {}
 
 
 def _quote_from_series(s: pd.Series) -> dict | None:
@@ -59,9 +61,13 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
 
     usd_inr = None
     FX_HISTORY.clear()
+    FX_CHANGE.clear()
     if "INR=X" in close and close["INR=X"].dropna().size:
         usd_inr = float(close["INR=X"].dropna().iloc[-1])
         FX_HISTORY.update(_weekly(close["INR=X"].dropna()))
+        fx = _quote_from_series(close["INR=X"])
+        if fx:
+            FX_CHANGE.update(day_pct=_pct(fx["price"], fx["prev_close"]), year_pct=fx["change_1y_pct"])
 
     quotes: dict[str, dict] = {}
     for h in holdings:

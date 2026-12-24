@@ -106,6 +106,7 @@ export type NetWorth = {
 export type Portfolio = {
   generated_at: string;
   usd_inr: number;
+  usd_inr_change?: { day_pct?: number | null; year_pct?: number | null };
   ai_model: string;
   taste: Record<string, string>;
   warnings: string[];
