@@ -97,3 +97,7 @@ Each company gets one LLM call (headline, sentiment, thesis-change flag, key poi
 ```powershell
 .\.venv\Scripts\python -m pytest -q tests
 ```
+
+## Credits
+
+The app is MIT-licensed. It bundles the [Inter](https://rsms.me/inter/) typeface under the [SIL Open Font License 1.1](web/public/licenses/Inter-OFL.txt).

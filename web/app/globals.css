@@ -58,13 +58,13 @@
   --color-accent-2: var(--accent-2);
   --color-accent-3: var(--accent-3);
   --color-chip: var(--chip);
-  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, "Segoe UI", Roboto, sans-serif;
 }
 
 /* Layered so Tailwind utility classes (e.g. text-white on a link) override these defaults. */
 @layer components {
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font-sans); letter-spacing: -0.006em; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 main ul:not([class]) { list-style: disc; padding-left: 1.25rem; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -73,8 +73,8 @@ a:hover { text-decoration: underline; }
 .small { font-size: 12px; }
 .up { color: var(--up); }
 .down { color: var(--down); }
-h1 { font-size: 22px; margin: 0; font-weight: 500; }
-h2 { font-size: 16px; margin: 0 0 10px; font-weight: 600; }
+h1 { font-size: 22px; margin: 0; font-weight: 600; letter-spacing: -0.02em; }
+h2 { font-size: 17px; margin: 0 0 10px; font-weight: 600; letter-spacing: -0.016em; }
 h3 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
 
 .topbar { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
@@ -84,7 +84,7 @@ h3 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
 .two { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
 .stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
-.stat .value { font-size: 22px; margin-top: 4px; }
+.stat .value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin-top: 4px; }
 
 .tabs { display: flex; gap: 4px; margin-bottom: 14px; flex-wrap: wrap; }
 .tab { background: none; border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--muted); font: inherit; font-weight: 500; transition: background 0.15s, color 0.15s; }
@@ -93,7 +93,7 @@ h3 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
 
 .search { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; min-width: 220px; }
 
-table { width: 100%; border-collapse: collapse; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { text-align: right; font-weight: 500; color: var(--muted); font-size: 12px; padding: 8px; border-bottom: 1px solid var(--line); cursor: pointer; white-space: nowrap; user-select: none; }
 td { text-align: right; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th:first-child, td:first-child, th.left, td.left { text-align: left; }
