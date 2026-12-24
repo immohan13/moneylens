@@ -24,9 +24,9 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value:
         <div>
           <div className="flex items-center gap-2.5">
             <Logo size={34} />
-            <span className="text-lg font-bold tracking-tight">Money Lens</span>
+            <span className="text-[26px] leading-none font-bold tracking-tight">Money Lens</span>
           </div>
-          <div className="mt-2 text-4xl font-bold tracking-tight">{moneyBig(value + cds)}</div>
+          <div className="mt-4 text-4xl font-bold tracking-tight">{moneyBig(value + cds)}</div>
           {cds > 0 && (
             <div className="mt-1 text-sm text-white/90">
               Stocks, funds &amp; gold {moneyBig(value)} + CDs {moneyBig(cds)}
