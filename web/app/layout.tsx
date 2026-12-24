@@ -10,6 +10,9 @@ export const metadata: Metadata = {
   description: "Holdings with AI insights from earnings transcripts, annual reports and news",
 };
 
+// Focus outlines are for keyboard use: hide them after a click or tap, and bring them back on the next key press.
+const focusScript = `(function(d){addEventListener("pointerdown",function(){d.setAttribute("data-pointer","")},true);addEventListener("keydown",function(e){if(!e.ctrlKey&&!e.metaKey&&!e.altKey)d.removeAttribute("data-pointer")},true)})(document.documentElement)`;
+
 // Applies the saved theme before first paint so dark mode doesn't flash light.
 const themeScript = `try{if(localStorage.getItem("theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}`;
 
@@ -18,6 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: focusScript }} />
       </head>
       <body>
         <main className="wrap">{children}</main>
