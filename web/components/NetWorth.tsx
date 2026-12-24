@@ -183,7 +183,8 @@ export function DepositsView({ nw }: { nw: NetWorth }) {
   );
 }
 
-export function NetWorthView({ nw, investments, usdInr }: { nw: NetWorth; investments: number; usdInr: number }) {
+export function NetWorthView({ nw, portfolios, usdInr }: { nw: NetWorth; portfolios: { label: string; value: number }[]; usdInr: number }) {
+  const investments = portfolios.reduce((a, p) => a + p.value, 0);
   const assets = investments + nw.assets;
   const net = assets - nw.liabilities;
   const totalInterest = nw.loans.reduce((a, l) => a + l.interest_paid, 0);
@@ -210,7 +211,16 @@ export function NetWorthView({ nw, investments, usdInr }: { nw: NetWorth; invest
           <h2>Assets</h2>
           <table className="static">
             <tbody>
-              <tr><td>Investments (all portfolio tabs)</td><td>{moneyBig(investments)}</td></tr>
+              {portfolios.map((p) => (
+                <tr key={p.label}>
+                  <td>
+                    {p.label}
+                    <div className="name">{pct((p.value / investments) * 100, 1).replace("+", "")} of investments</div>
+                  </td>
+                  <td>{moneyBig(p.value)}</td>
+                </tr>
+              ))}
+              <tr><td><b>All investments</b></td><td><b>{moneyBig(investments)}</b></td></tr>
               {nw.home && <tr><td>{nw.home.name}</td><td>{moneyBig(nw.home.value)}</td></tr>}
               {nw.deposits?.map((d, i) => (
                 <tr key={`cd-${i}`}>
@@ -230,7 +240,7 @@ export function NetWorthView({ nw, investments, usdInr }: { nw: NetWorth; invest
                   <td>{moneyBig(v.value)}</td>
                 </tr>
               ))}
-              <tr><td><b>Total</b></td><td className="up"><b>{moneyBig(assets)}</b></td></tr>
+              <tr><td><b>Total assets</b></td><td className="up"><b>{moneyBig(assets)}</b></td></tr>
             </tbody>
           </table>
         </div>

@@ -59,6 +59,19 @@ export default function Home() {
 
   useEffect(() => {
     loadPortfolio().then(setData).catch((e) => setError(String(e)));
+    // Pick up refreshed data when returning to a page that was left open.
+    const onShow = () => {
+      if (document.visibilityState !== "visible") return;
+      loadPortfolio()
+        .then((next) => setData((cur) => (cur?.generated_at === next.generated_at ? cur : next)))
+        .catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
   }, []);
 
   const rows = useMemo(() => {
@@ -155,7 +168,7 @@ export default function Home() {
       ) : nw?.deposits?.length && tab === CD_TAB ? (
         <DepositsView nw={nw} />
       ) : nw && tab === NET_WORTH_TAB ? (
-        <NetWorthView nw={nw} investments={investmentTotal} usdInr={data.usd_inr} />
+        <NetWorthView nw={nw} portfolios={byPortfolio.filter((p) => p.label !== CD_TAB)} usdInr={data.usd_inr} />
       ) : (
         <>
       <StatRow
