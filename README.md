@@ -17,6 +17,9 @@ flowchart LR
     J --> W[Next.js static dashboard]
 ```
 
+> [!NOTE]
+> This is a personal hobby project, built for fun and not for profit. It isn't affiliated with any broker or data provider, and nothing it shows is financial advice.
+
 ## Quick start (manual, local)
 
 Prerequisites: Python 3.12+ and Node.js 20+.
@@ -61,13 +64,15 @@ Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `por
 
 ### Privacy guard
 
-Turn on the bundled git hooks once per clone:
+`run.ps1` turns on the bundled git hooks the first time it runs. To do it yourself:
 
 ```powershell
 git config core.hooksPath .githooks
 ```
 
-`pre-commit` blocks any commit that stages a personal file or adds a portfolio name, ticker, company name or `personal.yaml` value taken from your own data files, or anything shaped like a login token, API key, password or private key. `pre-push` re-checks every commit that isn't on a remote yet. The term list is built from your files at check time, so the checker itself contains none of your data. Audit the whole history any time with `python -m pipeline.privacy_check --history`.
+`pre-commit` blocks any commit that stages a personal file or adds a portfolio name, ticker, company name or `personal.yaml` value taken from your own data files, an exact amount from them (share counts, costs, balances, totals), a broker export, statement or screenshot, or anything shaped like a login token, API key, password, private key, email address, phone number, tax id or account number. `pre-push` re-checks every commit that isn't on a remote yet. The term list is built from your files at check time, so the checker itself contains none of your data. Audit the whole history any time with `python -m pipeline.privacy_check --history`.
+
+GitHub runs the same check, plus the tests, on every push and pull request (`.github/workflows/checks.yml`). It can't see your files, so there it relies on the file and pattern rules only; the hooks are what stop your own names and amounts, before anything leaves your computer.
 
 ## AI insights
 
@@ -97,7 +102,10 @@ Each company gets one LLM call (headline, sentiment, thesis-change flag, key poi
 
 ```powershell
 .\.venv\Scripts\python -m pytest -q tests
+.\.venv\Scripts\python -m pipeline.verify    # recompute your dashboard's numbers independently and list any that are off
 ```
+
+`run.ps1` runs `pipeline.verify` after every refresh.
 
 ## Credits
 

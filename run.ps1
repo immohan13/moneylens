@@ -25,6 +25,11 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $env:NEXT_TELEMETRY_DISABLED = "1"
 
+# Turn on the privacy hooks for this clone, so personal data can't be committed or pushed by mistake.
+if ((Test-Path .git) -and (Get-Command git -ErrorAction SilentlyContinue) -and -not (git config core.hooksPath)) {
+    git config core.hooksPath .githooks
+}
+
 if (-not (Test-Path .venv)) {
     python -m venv .venv
     .\.venv\Scripts\python -m pip install -q -r requirements.txt
@@ -41,6 +46,8 @@ if (-not $ServeOnly) {
 
     .\.venv\Scripts\python -m pipeline.build @pipelineArgs
     if ($LASTEXITCODE -ne 0) { throw "pipeline failed" }
+    .\.venv\Scripts\python -m pipeline.verify
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Some numbers don't add up; see the list above." }
 
     Push-Location web
     try {

@@ -187,6 +187,7 @@ export default function Home() {
         <ValueChart
           points={tab === "All" ? data.value_history![tab].map((p) => ({ ...p, value: p.value + deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0) })) : data.value_history![tab]}
           title={tab === "All" ? "Portfolio value" : `${tab} value`}
+          proxy={data.portfolio_returns?.[tab]?.change_1y_proxy ?? undefined}
         />
       )}
 

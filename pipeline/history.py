@@ -7,7 +7,7 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
     """Per-portfolio weekly USD value series, plus "All".
 
     Uses current quantities (not past trades) so it shows how the current mix performed, not account history.
-    Holdings without price history (e.g. manually priced funds) are held flat at today's value.
+    Manually priced funds follow their benchmark (`proxy`), scaled to end at today's value; without one they are held flat.
     """
     weeks = sorted({d for q in quotes.values() for d in (q.get("hist") or {})})
     if len(weeks) < 4:
@@ -22,7 +22,12 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
 
     out: dict[str, list[float]] = {}
     for h in holdings:
-        hist = (quotes.get(h.id) or {}).get("hist") or {}
+        q = quotes.get(h.id) or {}
+        hist = q.get("hist") or {}
+        if not hist and q.get("proxy_hist") and h.quantity:
+            proxy = q["proxy_hist"]
+            scale = current_usd.get(h.key, 0.0) / h.quantity / proxy[max(proxy)]
+            hist = {d: p * scale for d, p in proxy.items()}
         series, price = [], None
         fx_state = [next(iter(fx.values()), 92.0), 0]
         first = min(hist) if hist else None

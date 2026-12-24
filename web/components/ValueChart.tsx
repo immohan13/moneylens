@@ -5,10 +5,10 @@ import { moneyBig, pct } from "@/lib/format";
 
 export type Point = { date: string; value: number };
 
-const short = (v: number) => (Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : `$${Math.round(v / 1e3)}k`);
+const short = (v: number) => (Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e4 ? `$${Math.round(v / 1e3)}k` : `$${Math.round(v).toLocaleString("en-US")}`);
 const month = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-US", { month: "short" });
 
-export function ValueChart({ points, title }: { points: Point[]; title: string }) {
+export function ValueChart({ points, title, proxy }: { points: Point[]; title: string; proxy?: string }) {
   if (points.length < 4) return null;
   const first = points[0].value;
   const last = points[points.length - 1].value;
@@ -20,7 +20,7 @@ export function ValueChart({ points, title }: { points: Point[]; title: string }
       <div className="topbar" style={{ marginBottom: 6 }}>
         <div>
           <h2 style={{ marginBottom: 2 }}>{title}</h2>
-          <div className="small muted">What the shares you hold today were worth over the past year. This isn&apos;t your profit: it ignores when you bought and anything you sold.</div>
+          <div className="small muted">What the shares you hold today were worth over the past year. This isn&apos;t your profit: it ignores when you bought and anything you sold.{proxy ? ` Past values of funds without a public price are estimated from ${proxy}.` : ""}</div>
         </div>
         <div className="text-right">
           <div className="text-lg font-bold">{moneyBig(last)}</div>

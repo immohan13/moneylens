@@ -77,7 +77,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
             if h.proxy and h.proxy in close:
                 pq = _quote_from_series(close[h.proxy])
                 if pq and pq.get("change_1y_pct") is not None:
-                    quotes[h.id].update(change_1y_pct=pq["change_1y_pct"], change_1y_proxy=h.proxy)
+                    quotes[h.id].update(change_1y_pct=pq["change_1y_pct"], change_1y_proxy=h.proxy, proxy_hist=pq["hist"])
             continue
         q = _quote_from_series(close[h.yf_symbol]) if h.yf_symbol in close else None
         if q is None and h.market == "IN":
