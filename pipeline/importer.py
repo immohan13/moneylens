@@ -80,7 +80,9 @@ PROFILES: list[Profile] = [
     Profile(
         "fidelity_history", "Fidelity account history", "transactions", ["rundate", "action", "symbol", "quantity", "price"],
         {"date": ["Run Date"], "side": ["Action"], "symbol": ["Symbol"], "name": ["Description"], "quantity": ["Quantity"], "price": ["Price ($)", "Price"], "amount": ["Amount ($)", "Amount"]},
-        skip_side=True, month_first=True, side_re={r"^(YOU BOUGHT|REINVESTMENT)\b": "BUY", r"^YOU SOLD\b": "SELL"},
+        skip_side=True, month_first=True,
+        # Stock awards and ESPP arrive as deposits whose amount is their taxable value, i.e. their cost.
+        side_re={r"^(YOU BOUGHT|REINVESTMENT|CONVERSION SHARES DEPOSITED)\b": "BUY", r"^YOU SOLD\b": "SELL"},
         # Options are listed as "-XLU260814C46"; money market funds are the cash balance.
         exclude={"Symbol": r"^-|^(SPAXX|FDRXX|FZFXX|SPRXX|FCASH)\b", "Description": r"money market|^cash$"},
     ),

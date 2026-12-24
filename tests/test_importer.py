@@ -153,6 +153,7 @@ Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Commission ($),Fees (
 06-05-2026,DIVIDEND RECEIVED VANGUARD S&P 500 ETF (VOO) (Cash),VOO,VANGUARD S&P 500 ETF,Cash,"",0,"","","",17.42,49898.78,""
 06-30-2026,REINVESTMENT FIDELITY GOVERNMENT MONEY MARKET (SPAXX) (Cash),SPAXX,FIDELITY GOVERNMENT MONEY MARKET,Cash,1,3.2,"","","",-3.2,1,""
 07-14-2026,YOU SOLD OPENING TRANSACTION CALL (XLU) (Cash), -XLU260814C46,CALL (XLU) AUG 14 26 $46,Cash,0.72,-1,0.65,0.02,"",71.33,1,07-15-2026
+08-31-2026,CONVERSION SHARES DEPOSITED MICROSOFT CORP (MSFT) (Cash),MSFT,MICROSOFT CORP,Cash,"",2,"","","",1000,1,""
 07-15-2026,TRANSFERRED FROM VS X12345678 (MSFT) (Cash),MSFT,MICROSOFT CORP,Cash,"",25,"","","",0,1,""
 
 "The data and information in this spreadsheet is provided to you solely for your use."
@@ -160,6 +161,6 @@ Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Commission ($),Fees (
     r = parse_file(b(text), "History_for_Account_X12345678.csv")
     assert r.portal == "fidelity_history"
     assert [(x["date"], x["side"], x["symbol"], x["quantity"], x["price"]) for x in r.records] == [
-        ("2026-05-06", "BUY", "AAPL", 10, 190.5), ("2026-06-08", "SELL", "AAPL", 4, 200), ("2026-06-05", "BUY", "VOO", 0.034, 512.4),
+        ("2026-05-06", "BUY", "AAPL", 10, 190.5), ("2026-06-08", "SELL", "AAPL", 4, 200), ("2026-06-05", "BUY", "VOO", 0.034, 512.4), ("2026-08-31", "BUY", "MSFT", 2, 500),
     ]
     assert len(r.warnings) == 1 and r.warnings[0].startswith("MSFT: 25 shares") and "X12345678" not in r.warnings[0]

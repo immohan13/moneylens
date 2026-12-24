@@ -7,7 +7,7 @@ from pathlib import Path
 
 EXCHANGE_MAP = {
     "NASDAQ": "US", "NYSE": "US", "NYSEARCA": "US", "NYSEAMERICAN": "US", "AMEX": "US", "BATS": "US",
-    "NSE": "NSE", "BOM": "BSE", "BSE": "BSE",
+    "NSE": "NSE", "BOM": "BSE", "BSE": "BSE", "FUND": "FUND",  # FUND: 401k/529 contributions into a manually priced fund
 }
 BUY_TYPES = {"BUY", "BOUGHT"}
 SELL_TYPES = {"SELL", "SOLD"}

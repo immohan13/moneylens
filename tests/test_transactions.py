@@ -58,3 +58,10 @@ def test_merge_never_crosses_portfolios_for_shared_symbol(tmp_path):
     out, _ = merge(snap, load_positions(p))
     assert [(h.portfolio, h.avg_cost) for h in out] == [("P1", 99.0), ("P2", 98.0), ("Other", 10)]
     assert out[0].key != out[1].key and out[0].id == out[1].id
+
+
+def test_fund_contributions_supply_dates_and_cost(tmp_path):
+    p = _write(tmp_path, "401k,Fund,FUND:TDF,BUY,2026-01-15,2,50,100\n401k,Fund,FUND:TDF,BUY,2026-02-15,1,56,56\n")
+    fund = Holding("401k", "TDF", "FUND", "Fund", 3, None, 999.0, manual_price=60.0)
+    [h], warnings = merge([fund], load_positions(p))
+    assert (h.avg_cost, h.manual_price, h.first_buy, h.lots_complete, warnings) == (52, 60.0, "2026-01-15", True, [])

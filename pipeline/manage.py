@@ -353,7 +353,7 @@ def txn_delete(txn_id: str, root: Path = ROOT) -> None:
     txns.remove(hit)
     _write_csv(p["transactions"], cols, txns)
     prefix, _, sym = hit["Ticker"].partition(":")
-    exch = {"NSE": "NSE", "BOM": "BSE", "BSE": "BSE"}.get(prefix.upper(), "US")
+    exch = {"NSE": "NSE", "BOM": "BSE", "BSE": "BSE", "FUND": "FUND"}.get(prefix.upper(), "US")
     buy = hit["Type"].upper() in ("BUY", "BOUGHT")
     if buy or hit["Type"].upper() in ("SELL", "SOLD"):
         shares = float(hit["Shares"] or 0)

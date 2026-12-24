@@ -83,11 +83,11 @@ export function StatCard({ kind, label, value, sub, tone }: { kind: keyof typeof
   );
 }
 
-export function StatRow({ value, day, dayPct, gain, gainPct, holdings }: { value: number; day: number; dayPct: number | null; gain: number; gainPct: number | null; holdings: number }) {
+export function StatRow({ value, valueNote, day, dayPct, gain, gainPct, holdings }: { value: number; valueNote?: string; day: number; dayPct: number | null; gain: number; gainPct: number | null; holdings: number }) {
   const t = (v: number) => (v > 0 ? "up" : v < 0 ? "down" : "");
   return (
     <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
-      <StatCard kind="value" label="Value" value={moneyBig(value)} />
+      <StatCard kind="value" label="Value" value={moneyBig(value)} sub={valueNote} />
       <StatCard kind="day" label="Day change" value={signedMoney(day)} sub={pct(dayPct)} tone={t(day)} />
       <StatCard kind={gain >= 0 ? "gain" : "loss"} label="Total gain/loss" value={signedMoney(gain)} sub={pct(gainPct)} tone={t(gain)} />
       <StatCard kind="holdings" label="Holdings" value={String(holdings)} />

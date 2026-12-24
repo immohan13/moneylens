@@ -10,7 +10,7 @@ import { Hero, StatRow } from "@/components/Hero";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
-import { loadPortfolio, type Portfolio, type Row } from "@/lib/data";
+import { type Deposit, loadPortfolio, type Portfolio, type Row } from "@/lib/data";
 import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
 
 type SortKey = "symbol" | "day_change_usd" | "day_change_pct" | "gain_usd" | "gain_pct" | "value_usd" | "weight_pct" | "latest_doc" | "xirr_pct" | "change_1y_pct";
@@ -44,6 +44,9 @@ function combineAcrossPortfolios(rows: Row[]): ViewRow[] {
     };
   });
 }
+
+/** CD value at its last monthly point on or before a date (its deposit before it opened; today's value from now on). */
+const cdValueOn = (d: Deposit, date: string) => (date >= d.history[0].date ? d.history.filter((p) => p.date <= date && p.value <= d.value).at(-1)!.value : d.amount);
 
 export default function Home() {
   const router = useRouter();
@@ -105,6 +108,10 @@ export default function Home() {
   const investmentTotal = data.holdings.reduce((a, h) => a + (h.value_usd ?? 0), 0);
   const deposits = nw?.deposits ?? [];
   const cdTotal = deposits.reduce((a, d) => a + d.value, 0);
+  // The All tab counts CDs too, except while a search narrows it to matching stocks.
+  const cdShown = tab === "All" && !query.trim() ? cdTotal : 0;
+  const gain = totals.gain + (cdShown ? deposits.reduce((a, d) => a + d.interest_earned, 0) : 0);
+  const cost = totals.cost + (cdShown ? deposits.reduce((a, d) => a + d.amount, 0) : 0);
   const cdSlices: Slice[] = cdTotal ? [{ label: CD_TAB, value: cdTotal, gainPct: (deposits.reduce((a, d) => a + d.interest_earned, 0) / deposits.reduce((a, d) => a + d.amount, 0)) * 100 }] : [];
   const gainPctOf = (hs: Row[]) => {
     const cost = hs.reduce((a, h) => a + (h.cost_usd ?? 0), 0);
@@ -152,15 +159,21 @@ export default function Home() {
       ) : (
         <>
       <StatRow
-        value={totals.value}
+        value={totals.value + cdShown}
+        valueNote={cdShown ? `includes ${moneyBig(cdShown)} in CDs` : undefined}
         day={totals.day}
         dayPct={prevValue ? (totals.day / prevValue) * 100 : null}
-        gain={totals.gain}
-        gainPct={totals.cost ? (totals.gain / totals.cost) * 100 : null}
-        holdings={rows.length}
+        gain={gain}
+        gainPct={cost ? (gain / cost) * 100 : null}
+        holdings={rows.length + (cdShown ? deposits.length : 0)}
       />
 
-      {(data.value_history?.[tab]?.length ?? 0) > 3 && <ValueChart points={data.value_history![tab]} title={tab === "All" ? "Portfolio value" : `${tab} value`} />}
+      {(data.value_history?.[tab]?.length ?? 0) > 3 && (
+        <ValueChart
+          points={tab === "All" ? data.value_history![tab].map((p) => ({ ...p, value: p.value + deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0) })) : data.value_history![tab]}
+          title={tab === "All" ? "Portfolio value" : `${tab} value`}
+        />
+      )}
 
       {tab === "All" && (
         <div className="card">
