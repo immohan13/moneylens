@@ -336,7 +336,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
 
       <p className="mt-3 flex gap-2 text-xs text-muted">
         <ShieldCheck size={16} className="shrink-0 text-up" />
-        Uses Zerodha&apos;s official Kite MCP server, read-only: MoneyLens never places orders. Holdings are saved on this computer only (accounts.json, never committed). Your password and login token are never saved.
+        Uses Zerodha&apos;s official Kite MCP server, read-only: Money Lens never places orders. Holdings are saved on this computer only (accounts.json, never committed). Your password and login token are never saved.
       </p>
     </section>
   );

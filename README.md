@@ -1,4 +1,4 @@
-# MoneyLens
+# Money Lens
 
 A personal finance dashboard for US and Indian (NSE/BSE) investors. It's like Google Finance, plus the research Google Finance doesn't give you: taste-ranked snippets from earnings call transcripts, quarterly results, investor presentations and annual reports; exchange filings (including insider/promoter disclosures); latest news; XIRR and 1-year returns; allocation, heatmap and value charts; a home and net-worth view with loan amortization; and optional AI insights (including fully local models).
 

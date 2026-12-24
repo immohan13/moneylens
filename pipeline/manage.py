@@ -448,7 +448,7 @@ def personal_save(data: dict, root: Path = ROOT) -> None:
         out["loans"] = [{k: val for k, val in l.items() if val is not None} for l in loans]
     out["depreciation_per_year"] = float(data.get("depreciation_per_year") or 0.15)
     _backup(p["personal"])
-    p["personal"].write_text("# Edited from the MoneyLens Manage page.\n" + yaml.safe_dump(out, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    p["personal"].write_text("# Edited from the Money Lens Manage page.\n" + yaml.safe_dump(out, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
 # ---------- symbol search ----------

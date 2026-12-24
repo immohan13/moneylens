@@ -2,7 +2,7 @@ import "./globals.css";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Portfolio Tracker",
+  title: "Money Lens",
   description: "Holdings with AI insights from earnings transcripts, annual reports and news",
 };
 

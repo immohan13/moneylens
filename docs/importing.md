@@ -19,13 +19,13 @@ python -m pipeline.importer export.csv --portfolio "My Broker" --map symbol="Tic
 
 **Import → Connect Zerodha** reads your holdings through Zerodha's official [Kite MCP server](https://mcp.kite.trade) (free, no API key).
 
-1. Click **Connect Zerodha**, check that the consent page names *MoneyLens (local, read-only)* and returns to `127.0.0.1`, then sign in on Kite's own page.
+1. Click **Connect Zerodha**, check that the consent page names *Money Lens (local, read-only)* and returns to `127.0.0.1`, then sign in on Kite's own page.
 2. Pick a portfolio, tick every account that belongs to it, and click **Compare**. New, changed and missing stocks are listed; nothing is saved yet.
 3. Click **Save**. Unchanged rows keep everything. Stocks that aren't in the account stay unless you tick **Remove**, which also deletes their saved trades. A backup goes to `.cache/backups/`.
 
 Good to know:
 
-- **Read-only.** The Kite server also has tools that place orders, GTTs and alerts. MoneyLens has a fixed list of read calls (`READ_ONLY` in `pipeline/kite.py`) and refuses anything else.
+- **Read-only.** The Kite server also has tools that place orders, GTTs and alerts. Money Lens has a fixed list of read calls (`READ_ONLY` in `pipeline/kite.py`) and refuses anything else.
 - **Private.** Data goes from Zerodha to this computer and isn't sent to an AI model. Fetched holdings are saved in `accounts.json` (git-ignored, blocked by the pre-commit check). Your password is only ever typed on Kite's page, and the login token stays in memory and is never written to disk.
 - **Sign in once.** Saved holdings survive restarts. Sign in again only to pick up new trades.
 - **Several accounts.** Click **Sign in to Zerodha** again for each one (log out at kite.zerodha.com first if it reuses the same login). For a broker without a connection, such as Paytm Money, give it a name and choose its holdings file. Ticked accounts are added together; if the total is lower than the portfolio, you must confirm that no account is missing before saving.

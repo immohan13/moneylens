@@ -20,7 +20,7 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value:
       <div className="pointer-events-none absolute -bottom-20 left-1/3 size-56 rounded-full bg-teal-300/20 blur-3xl" />
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Portfolio Tracker</div>
+          <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Money Lens</div>
           <div className="mt-1 text-4xl font-bold tracking-tight">{moneyBig(value + cds)}</div>
           {cds > 0 && (
             <div className="mt-1 text-sm text-white/90">

@@ -56,7 +56,7 @@ class McpClient:
         self.http = requests.Session()
         self.http.headers.update({"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"})
         self._id = 0
-        self._rpc("initialize", {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "MoneyLens", "version": "1.0"}})
+        self._rpc("initialize", {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "Money Lens", "version": "1.0"}})
         self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def _post(self, body: dict) -> requests.Response:
@@ -340,7 +340,7 @@ class Connection:
         """Register this app and return the Zerodha sign-in URL."""
         redirect = f"http://127.0.0.1:{port}/callback/kite"
         try:
-            r = requests.post(f"{BASE}/register", json={"client_name": "MoneyLens (local, read-only)", "redirect_uris": [redirect], "grant_types": ["authorization_code"], "response_types": ["code"], "token_endpoint_auth_method": "none"}, timeout=TIMEOUT)
+            r = requests.post(f"{BASE}/register", json={"client_name": "Money Lens (local, read-only)", "redirect_uris": [redirect], "grant_types": ["authorization_code"], "response_types": ["code"], "token_endpoint_auth_method": "none"}, timeout=TIMEOUT)
             r.raise_for_status()
             client_id = r.json()["client_id"]
         except (requests.RequestException, KeyError, ValueError) as e:
