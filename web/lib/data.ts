@@ -22,6 +22,9 @@ export type Row = {
   quantity: number;
   price: number | null;
   prev_close: number | null;
+  /** Day the price is from; `price_late` when its market has traded since, so its day change counts as zero. */
+  price_date?: string | null;
+  price_late?: boolean;
   value_usd: number | null;
   day_change_usd: number | null;
   day_change_pct: number | null;

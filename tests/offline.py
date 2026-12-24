@@ -90,7 +90,17 @@ def _download(symbols, period="1y", actions=False, **_):
         if actions:
             paid = {np.datetime64(pd.offsets.BDay().rollback(pd.Timestamp(d)), "ns"): v for d, v in DIVIDENDS.get(s, {}).items()}
             table["Dividends", s] = [paid.get(np.datetime64(d, "ns"), 0.0) for d in days]
-    return pd.DataFrame(table, index=days)
+    df = pd.DataFrame(table, index=days)
+    # As happens for real during the US day: Yahoo's daily list doesn't have India's latest session yet.
+    df.loc[days[-1], [c for c in df.columns if c[1].endswith(".NS") and c[0] != "Dividends"]] = np.nan
+    return df
+
+
+def _live(symbols):
+    import pandas as pd
+
+    day = (pd.Timestamp(TODAY) - pd.offsets.BDay(1)).strftime("%Y-%m-%d")
+    return {s: {"date": day, "price": float(MARKET[s][2]), "prev_close": float(MARKET[s][1] or MARKET[s][2])} for s in symbols}
 
 
 def main(home: str, out: str, cache: str) -> int:
@@ -101,13 +111,14 @@ def main(home: str, out: str, cache: str) -> int:
     import requests
     import yfinance as yf
 
-    from pipeline import build
+    from pipeline import build, prices
 
     def offline(*args, **kwargs):
         raise AssertionError(f"unexpected network call: {args[1:3]}")
 
     requests.Session.request = offline
     yf.download = _download
+    prices.live_quotes = _live
     build.find_documents = lambda h: ([], [], [])
     build.fetch_news = lambda h: []
     return build.main(["--no-docs", "--no-ai"])

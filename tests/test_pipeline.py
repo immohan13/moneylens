@@ -34,6 +34,11 @@ def test_values_costs_and_day_changes(rows):
         assert (h["value_usd"], h["cost_usd"], h["day_change_usd"]) == pytest.approx(want), key
 
 
+def test_every_price_is_from_the_latest_session(rows):
+    # The made-up daily list lacks India's last day, like the real one often does.
+    assert len({h["price_date"] for h in rows.values()}) == 1 and not any(h["price_late"] for h in rows.values())
+
+
 def test_stock_with_one_day_of_history_still_has_a_value(rows):
     h = rows["India", "INFY"]
     assert (h["value_usd"], h["day_change_usd"], h["change_1y_pct"]) == (pytest.approx(10 * 1500 / FX), 0, None)

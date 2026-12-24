@@ -121,6 +121,19 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
     for (p, _, sym), h in shown.items():
         r.near(h["weight_pct"], h["value_usd"] / sums[p]["value_usd"] * 100, f"{p}/{sym} weight", 0.01)
 
+    # Day changes all belong to each market's latest session: a price from an earlier day must not add to today's change.
+    newest: dict[bool, str] = defaultdict(str)
+    listed = {k: h for k, h in shown.items() if h.get("price_date") and k[1] != "FUND" and not expected.get(k, {}).get("price")}
+    for k, h in listed.items():
+        newest[k[1] in INDIA] = max(newest[k[1] in INDIA], h["price_date"])
+    for k, h in shown.items():
+        if h.get("price_date") and h["price_date"] < newest[k[1] in INDIA]:
+            r.ok(abs(h["day_change_usd"] or 0) < 0.005, f"{k[0]}/{k[2]}: counts a change from {h['price_date']}, but its market has traded since")
+    for india, day in newest.items():
+        r.ok((today - date.fromisoformat(day)).days <= 5, f"{'India' if india else 'US'} prices stop at {day}")
+        late = sum(h["price_date"] < day for k, h in listed.items() if (k[1] in INDIA) == india)
+        r.ok(late <= 3 or late <= 0.1 * len(listed), f"{late} {'India' if india else 'US'} prices are older than {day}")
+
     # The value chart ends at today's value.
     for p, s in {**sums, "All": {"value_usd": sum(s["value_usd"] for s in sums.values())}}.items():
         points = (data.get("value_history") or {}).get(p)

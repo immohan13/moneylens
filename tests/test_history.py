@@ -49,3 +49,30 @@ def test_single_close_still_gives_a_price():
     q = _quote_from_series(pd.Series([None, 370.0], index=pd.to_datetime(["2026-12-23", "2026-12-24"])))
     assert (q["price"], q["prev_close"], q["change_1y_pct"], q["hist"]) == (370.0, 370.0, None, {"2026-12-25": 370.0})
     assert _quote_from_series(pd.Series([None], index=pd.to_datetime(["2026-12-24"]), dtype=float)) is None
+
+
+def test_session_missing_from_the_daily_list_comes_from_the_live_quote():
+    import pandas as pd
+
+    from pipeline.prices import _with_live
+
+    daily = pd.Series([90.0, 100.0, None], index=pd.to_datetime(["2026-12-22", "2026-12-23", "2026-12-24"]))
+    live = {"date": "2026-12-24", "price": 97.0, "prev_close": 100.0}
+    q = _with_live(daily, live)
+    assert (q["price"], q["prev_close"], q["as_of"]) == (97.0, 100.0, "2026-12-24")  # a fall, not the day before's rise
+    stale = {"date": "2024-07-24", "price": 50.0, "prev_close": 49.0}
+    assert (_with_live(daily, stale)["price"], _with_live(daily, None)["price"]) == (100.0, 100.0)
+    assert _with_live(None, live)["price"] == 97.0 and _with_live(None, None) is None
+
+
+def test_only_the_latest_session_counts_as_todays_change():
+    from pipeline.prices import settle_day_changes
+
+    def quote(as_of, source="yahoo"):
+        return {"price": 110.0, "prev_close": 100.0, "as_of": as_of, "source": source}
+
+    quotes = {"us": quote("2026-12-24"), "fund": quote("2026-12-23", "manual"), "in": quote("2026-12-23"), "bond": quote("2026-12-10", "manual"), "undated": quote(None, "manual")}
+    settle_day_changes(quotes, {"us": "US", "fund": "US", "in": "IN", "bond": "IN", "undated": "US"})
+    change = {k: q["price"] - q["prev_close"] for k, q in quotes.items()}
+    assert change == {"us": 10.0, "fund": 0.0, "in": 10.0, "bond": 0.0, "undated": 10.0}  # each market keeps its own calendar
+    assert [k for k, q in quotes.items() if q["late"]] == ["fund", "bond"]

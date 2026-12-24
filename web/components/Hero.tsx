@@ -74,7 +74,7 @@ const GRADIENTS: Record<string, string> = {
   holdings: "from-amber-500 to-orange-400",
 };
 
-export function StatCard({ kind, label, value, sub, tone }: { kind: keyof typeof ICONS; label: string; value: string; sub?: string; tone?: "up" | "down" | "" }) {
+export function StatCard({ kind, label, value, sub, note, tone }: { kind: keyof typeof ICONS; label: string; value: string; sub?: string; note?: string; tone?: "up" | "down" | "" }) {
   const Icon = ICONS[kind];
   return (
     <div className="flex items-center gap-3.5 rounded-2xl border border-line bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
@@ -85,6 +85,7 @@ export function StatCard({ kind, label, value, sub, tone }: { kind: keyof typeof
         <div className="text-[11px] font-semibold tracking-wider text-muted uppercase">{label}</div>
         <div className={cn("truncate text-xl font-bold tracking-tight", tone === "up" && "text-up", tone === "down" && "text-down")}>{value}</div>
         {sub && <div className={cn("text-xs font-medium", tone === "up" && "text-up", tone === "down" && "text-down", !tone && "text-muted")}>{sub}</div>}
+        {note && <div className="text-xs text-muted">{note}</div>}
       </div>
     </div>
   );
@@ -128,13 +129,13 @@ function DividendCard({ d, all }: { d: Dividends; all: boolean }) {
   );
 }
 
-export function StatRow({ value, valueNote, day, dayPct, gain, gainPct, holdings, dividends, all = false }: { value: number; valueNote?: string; day: number; dayPct: number | null; gain: number; gainPct: number | null; holdings: number; dividends?: Dividends; all?: boolean }) {
+export function StatRow({ value, valueNote, day, dayPct, waiting = [], gain, gainPct, holdings, dividends, all = false }: { value: number; valueNote?: string; day: number; dayPct: number | null; waiting?: string[]; gain: number; gainPct: number | null; holdings: number; dividends?: Dividends; all?: boolean }) {
   const t = (v: number) => (v > 0 ? "up" : v < 0 ? "down" : "");
   return (
     <>
       <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
         <StatCard kind="value" label="Value" value={moneyBig(value)} sub={valueNote} />
-        <StatCard kind="day" label="Day change" value={signedMoney(day)} sub={pct(dayPct)} tone={t(day)} />
+        <StatCard kind="day" label="Day change" value={signedMoney(day)} sub={pct(dayPct)} note={waiting.length ? `Today's price not out yet: ${waiting.join(", ")}` : undefined} tone={t(day)} />
         <StatCard kind={gain >= 0 ? "gain" : "loss"} label="Total gain/loss" value={signedMoney(gain)} sub={pct(gainPct)} tone={t(gain)} />
         <StatCard kind="holdings" label="Holdings" value={String(holdings)} />
       </div>

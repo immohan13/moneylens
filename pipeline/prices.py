@@ -1,4 +1,5 @@
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -56,6 +57,56 @@ def _ytd(s: pd.Series) -> float | None:
     return _pct(s.iloc[-1], base) if base is not None else None
 
 
+def _live_quote(symbol: str) -> dict | None:
+    """Latest trade and the close before it: {date, price, prev_close}."""
+    try:
+        t = yf.Ticker(symbol)
+        t.history(period="1d", auto_adjust=False)
+        m = t.get_history_metadata()
+        price, prev, when = m.get("regularMarketPrice"), m.get("chartPreviousClose"), m.get("regularMarketTime")
+        if not (price and prev and when):
+            return None
+        when = pd.Timestamp(when, unit="s", tz="UTC") if isinstance(when, (int, float)) else pd.Timestamp(when)
+        return {"date": when.tz_convert(m["exchangeTimezoneName"]).strftime("%Y-%m-%d"), "price": float(price), "prev_close": float(prev)}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def live_quotes(symbols: list[str]) -> dict[str, dict]:
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return {s: q for s, q in zip(symbols, pool.map(_live_quote, symbols)) if q}
+
+
+def _with_live(s: pd.Series | None, live: dict | None) -> dict | None:
+    """Quote from daily closes, brought up to the latest trade.
+
+    Yahoo's daily list can miss a finished session for hours (India's, during the US day). Without this, the session
+    before it would be shown as today's price and day change.
+    """
+    s = pd.Series(dtype=float, index=pd.DatetimeIndex([])) if s is None else s.dropna()
+    if not live or (len(s) and live["date"] < s.index[-1].strftime("%Y-%m-%d")):
+        return _quote_from_series(s)
+    s = s.copy()
+    s.loc[pd.Timestamp(live["date"])] = live["price"]
+    return {**_quote_from_series(s), "prev_close": live["prev_close"]}
+
+
+def settle_day_changes(quotes: dict[str, dict], markets: dict[str, str]) -> None:
+    """Count a day change only for prices from their market's latest session.
+
+    Funds are priced hours after the close, some stocks don't trade every day and some prices are typed in. Their last
+    change belongs to an earlier day, so until a new price arrives their change for the latest day is zero.
+    """
+    latest: dict[str, str] = {}
+    for hid, q in quotes.items():
+        if q.get("as_of") and q["source"] != "manual":
+            latest[markets[hid]] = max(latest.get(markets[hid], ""), q["as_of"])
+    for hid, q in quotes.items():
+        q["late"] = bool(q.get("as_of")) and q["as_of"] < latest.get(markets[hid], "")
+        if q["late"]:
+            q["prev_close"] = q["price"]
+
+
 def _completed_days(s: pd.Series) -> pd.Series:
     """Drop today's bar until the US market has closed: funds are priced once a day, after the close."""
     now = datetime.now(ZoneInfo("America/New_York"))
@@ -107,23 +158,28 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
             FX_CHANGE.update(day_pct=_pct(fx["price"], fx["prev_close"]), year_pct=fx["change_1y_pct"])
 
     quotes: dict[str, dict] = {}
+    live = live_quotes(sorted({h.yf_symbol for h in holdings if h.yf_symbol}))
+    newest_in = max((q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))), default="")
     for h in holdings:
         if h.manual_price is not None and not h.yf_symbol:
-            quotes[h.id] = {"price": h.manual_price, "prev_close": h.manual_prev_close or h.manual_price, "as_of": None, "spark": [], "source": "manual"}
+            quotes[h.id] = {"price": h.manual_price, "prev_close": h.manual_prev_close or h.manual_price, "as_of": h.manual_price_date, "spark": [], "source": "manual"}
             if h.proxy and h.proxy in adjusted:
                 known = {l["date"]: float(l["price"]) for o in holdings if o.id == h.id for l in o.lots if l.get("date") and l.get("price")}
                 tracked = track_proxy(adjusted[h.proxy], known, h.manual_price, h.manual_price_date)
                 if tracked:
                     quotes[h.id].update(tracked, change_1y_proxy=h.proxy, source="manual")
             continue
-        q = _quote_from_series(close[h.yf_symbol]) if h.yf_symbol in close else None
-        if q is None and h.market == "IN":
-            q = _bse_quote(h)
+        q = _with_live(close[h.yf_symbol] if h.yf_symbol in close else None, live.get(h.yf_symbol))
+        if h.market == "IN" and (q is None or q["as_of"] < newest_in):
+            b = _bse_quote(h)
+            if b and (q is None or (b["as_of"] or "") > q["as_of"]):
+                q = {**(q or {}), **b, "spark": (q or b)["spark"]}
         if q is None:
             log.warning("no price for %s (%s)", h.symbol, h.yf_symbol)
             continue
         q["source"] = q.get("source", "yahoo")
         quotes[h.id] = q
+    settle_day_changes(quotes, {h.id: h.market for h in holdings})
     return quotes, usd_inr or 92.0
 
 
@@ -139,4 +195,8 @@ def _bse_quote(h: Holding) -> dict | None:
         prev = float(data["Header"]["PrevClose"].replace(",", ""))
     except (KeyError, ValueError, AttributeError):
         return None
-    return {"price": price, "prev_close": prev, "as_of": None, "spark": [], "source": "bse"}
+    try:
+        as_of = datetime.strptime(data["Header"]["Ason"].split("|")[0].strip(), "%d %b %y").strftime("%Y-%m-%d")
+    except (KeyError, ValueError, AttributeError):
+        as_of = None
+    return {"price": price, "prev_close": prev, "as_of": as_of, "spark": [], "source": "bse"}

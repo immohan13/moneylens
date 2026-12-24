@@ -178,6 +178,8 @@ export default function Home() {
         valueNote={cdShown ? `includes ${moneyBig(cdShown)} in CDs` : undefined}
         day={totals.day}
         dayPct={prevValue ? (totals.day / prevValue) * 100 : null}
+        // Only funds: they're priced after the close. A stock that hasn't traded, or a typed-in price, isn't "on its way".
+        waiting={rows.filter((r) => r.price_late && r.exchange === "FUND" && (r.value_usd ?? 0) > totals.value / 100).map((r) => (tab === "All" ? r.portfolios[0] : r.symbol))}
         gain={gain}
         gainPct={cost ? (gain / cost) * 100 : null}
         holdings={rows.length + (cdShown ? deposits.length : 0)}

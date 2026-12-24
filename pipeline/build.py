@@ -69,7 +69,7 @@ def find_documents(h: Holding) -> tuple[list[dict], list[dict], list[str]]:
 
 def position_metrics(h: Holding, q: dict | None, usd_inr: float, total_value: float | None = None) -> dict:
     rate = 1.0 if h.currency == "USD" else usd_inr
-    m = {"price": None, "prev_close": None, "value_usd": None, "day_change_usd": None, "day_change_pct": None, "cost_usd": None, "gain_usd": None, "gain_pct": None}
+    m = {"price": None, "prev_close": None, "value_usd": None, "day_change_usd": None, "day_change_pct": None, "cost_usd": None, "gain_usd": None, "gain_pct": None, "price_date": None, "price_late": False}
     if h.cost_basis_usd is not None:
         m["cost_usd"] = h.cost_basis_usd
     elif h.avg_cost is not None:
@@ -78,7 +78,7 @@ def position_metrics(h: Holding, q: dict | None, usd_inr: float, total_value: fl
     m["avg_cost_approx"] = h.avg_cost is None and h.currency != "USD"
     if not q:
         return m
-    m.update(price=q["price"], prev_close=q["prev_close"])
+    m.update(price=q["price"], prev_close=q["prev_close"], price_date=q.get("as_of"), price_late=q.get("late", False))
     m["value_usd"] = q["price"] * h.quantity / rate
     m["day_change_usd"] = (q["price"] - q["prev_close"]) * h.quantity / rate
     m["day_change_pct"] = (q["price"] / q["prev_close"] - 1) * 100 if q["prev_close"] else None
@@ -96,7 +96,7 @@ def combine(hs: list[Holding], ms: list[dict], grand_total: float) -> dict:
 
     qty_total = sum(h.quantity for h in hs)
     c = {
-        "price": ms[0]["price"], "prev_close": ms[0]["prev_close"], "day_change_pct": ms[0]["day_change_pct"],
+        "price": ms[0]["price"], "prev_close": ms[0]["prev_close"], "price_date": ms[0]["price_date"], "price_late": ms[0]["price_late"], "day_change_pct": ms[0]["day_change_pct"],
         "quantity": qty_total, "value_usd": total("value_usd"), "day_change_usd": total("day_change_usd"), "cost_usd": total("cost_usd"),
         "avg_cost_approx": any(m["avg_cost_approx"] for m in ms),
     }

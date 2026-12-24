@@ -37,6 +37,21 @@ def test_correct_numbers_pass():
     assert _problems() == []
 
 
+def test_changes_from_an_earlier_day_are_reported():
+    def problems(day_change, price_date):
+        d = _data()
+        d["portfolio_returns"] = {"P": {"xirr_pct": RATE}}
+        today, h = date.today().isoformat(), d["holdings"][0]
+        other = {**h, "symbol": "BBB", "price_date": today}
+        h.update(price_date=price_date, day_change_usd=day_change, prev_close=70.0 - day_change / 10)
+        d["holdings"].append(other)
+        return [p for p in check(d, HOLDINGS, TXNS, None, date.today()).problems if "has traded since" in p]
+
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    assert len(problems(10.0, yesterday)) == 1
+    assert problems(0.0, yesterday) == [] and problems(10.0, date.today().isoformat()) == []
+
+
 def test_old_or_undated_hand_entered_prices_are_reported():
     def problems(price_date):
         rows = [{**HOLDINGS[0], "price": "70", "price_date": price_date}]

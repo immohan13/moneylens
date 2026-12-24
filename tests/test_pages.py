@@ -134,6 +134,20 @@ def test_dividends_card_says_where_its_numbers_come_from(app):
     assert box.count() == 0
 
 
+def test_day_change_says_when_a_fund_is_still_waiting_for_its_price(app):
+    data = json.loads(json.dumps(app.data))
+    page = app.open(tab="Retirement")
+    assert "not out yet" not in page.locator("main").inner_text()
+    for h in data["holdings"]:
+        if h["portfolio"] == "Retirement":
+            h.update(price_late=True, day_change_usd=0, day_change_pct=0)
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    page.reload()
+    page.get_by_text("Today's price not out yet: Retirement").wait_for()
+    page.get_by_role("tab", name="Gold", exact=True).click()
+    assert "not out yet" not in page.locator("main").inner_text()
+
+
 def test_open_page_picks_up_new_data_and_keeps_the_tab(app):
     page = app.open(tab="Gold")
     data = json.loads(json.dumps(app.data))
