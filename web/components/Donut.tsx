@@ -6,7 +6,7 @@ import { moneyBig, pct, ReturnCell, tone } from "@/lib/format";
 
 export type Slice = { label: string; value: number; ret?: Return; gainPct?: number | null };
 
-const COLORS = ["#6366f1", "#ec4899", "#14b8a6", "#f59e0b", "#8b5cf6", "#0ea5e9", "#f43f5e", "#10b981", "#f97316", "#06b6d4", "#84cc16", "#d946ef", "#cbd5e1"];
+const COLORS = ["#0369a1", "#2dd4bf", "#3b82f6", "#f59e0b", "#0f766e", "#7dd3fc", "#818cf8", "#22c55e", "#64748b", "#06b6d4", "#a3e635", "#c4b5fd", "#cbd5e1"];
 
 function arc(cx: number, cy: number, r: number, a0: number, a1: number) {
   const p = (a: number) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];

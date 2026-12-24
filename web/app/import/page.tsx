@@ -128,7 +128,7 @@ export default function ImportPage() {
         </Link>
       </p>
 
-      <header className="mb-5 rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
+      <header className="mb-5 rounded-3xl bg-hero px-6 py-6 text-white shadow-lg shadow-sky-900/20">
         <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Import portfolio</div>
         <h1 className="mt-1 text-2xl font-bold">Bring your holdings from any broker</h1>
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -174,10 +174,10 @@ export default function ImportPage() {
               }}
               className={cn(
                 "mb-5 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition",
-                drag ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-line bg-card hover:border-indigo-300",
+                drag ? "border-sky-500 bg-sky-50 dark:bg-sky-500/10" : "border-line bg-card hover:border-sky-300",
               )}
             >
-              <div className="grid size-12 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-md">
+              <div className="grid size-12 place-items-center rounded-xl bg-brand text-white shadow-md">
                 <FileUp size={22} />
               </div>
               <div className="font-semibold">{file ? file.name : "Drop an export file here, or click to choose"}</div>
@@ -193,7 +193,7 @@ export default function ImportPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 style={{ margin: 0 }}>Preview</h2>
                     <Badge tone={preview.portal === "generic" ? "amber" : "teal"}>{preview.portal_label}</Badge>
-                    <Badge tone="indigo">{preview.kind}</Badge>
+                    <Badge tone="blue">{preview.kind}</Badge>
                   </div>
                   <span className="text-sm text-muted">
                     {preview.total} rows{preview.skipped ? ` · ${preview.skipped} skipped (cash, totals, non-stock or blank)` : ""}
@@ -291,7 +291,7 @@ export default function ImportPage() {
               <button
                 onClick={doImport}
                 disabled={!preview || preview.needs_mapping || !preview.total || !validName || busy || job?.state === "running"}
-                className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2.5 font-semibold text-white shadow-md shadow-indigo-500/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 font-semibold text-white shadow-md shadow-sky-900/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy || job?.state === "running" ? <Loader2 size={16} className="animate-spin" /> : null}
                 Import {preview?.total ? `${preview.total} rows` : ""}

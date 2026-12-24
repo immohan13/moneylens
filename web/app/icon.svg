@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Money Lens">
   <defs>
-    <linearGradient id="ml-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4338ca" />
-      <stop offset="1" stop-color="#c026d3" />
+    <linearGradient id="ml-lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0284c7" />
+      <stop offset="1" stop-color="#0f766e" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="15" fill="url(#ml-bg)" />
-  <path d="M41 41 L52 52" stroke="#fff" stroke-width="7" stroke-linecap="round" />
-  <circle cx="28" cy="28" r="18" fill="#fff" />
-  <path d="M17 34 L24 27 L29 31 L39 20" fill="none" stroke="#059669" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M32 19.5 H39.5 V27" fill="none" stroke="#059669" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+  <rect width="64" height="64" rx="15" fill="#fff" />
+  <path d="M42 42 L53 53" stroke="#0c4a6e" stroke-width="7.5" stroke-linecap="round" />
+  <circle cx="28" cy="28" r="20" fill="url(#ml-lens)" />
+  <path d="M16 35 L24 27 L29.5 31.5 L40 20" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M32 19.5 H40.5 V28" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

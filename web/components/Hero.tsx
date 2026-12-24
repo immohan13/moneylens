@@ -17,7 +17,7 @@ function FxChange({ label, value }: { label: string; value?: number | null }) {
 
 export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value: number; generatedAt: string; usdInr: number; cds?: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
   return (
-    <header className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
+    <header className="relative mb-5 overflow-hidden rounded-3xl bg-hero px-6 py-6 text-white shadow-lg shadow-sky-900/20">
       <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-white/10 blur-2xl" />
       <div className="pointer-events-none absolute -bottom-20 left-1/3 size-56 rounded-full bg-teal-300/20 blur-3xl" />
       <div className="relative flex flex-wrap items-start justify-between gap-4">
@@ -65,7 +65,7 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value:
 
 const ICONS = { value: Wallet, day: Activity, gain: TrendingUp, loss: TrendingDown, holdings: Layers };
 const GRADIENTS: Record<string, string> = {
-  value: "from-indigo-600 to-violet-600",
+  value: "from-sky-700 to-teal-600",
   day: "from-sky-500 to-cyan-400",
   gain: "from-emerald-500 to-teal-400",
   loss: "from-rose-500 to-orange-400",

@@ -36,17 +36,17 @@ function Section({ title, count, children }: { title: string; count: number; chi
 }
 
 /** Colored type badge + concise text for a filing label. */
-function describe(label: string): { badge: string; tone: "indigo" | "teal" | "amber" | "violet" | "rose" | "sky" | "slate"; text: string; reg?: string } {
+function describe(label: string): { badge: string; tone: "blue" | "teal" | "amber" | "cyan" | "rose" | "sky" | "slate"; text: string; reg?: string } {
   const l = label.toLowerCase();
   const reg = label.match(/\((SAST \d+|PIT \d+|8-K|10-Q|10-K|20-F)\)/)?.[1];
-  if (l.includes("transcript")) return { badge: "Transcript", tone: "violet", text: "Earnings call transcript" };
-  if (l.includes("earnings release")) return { badge: "Earnings", tone: "indigo", text: "Earnings release", reg };
+  if (l.includes("transcript")) return { badge: "Transcript", tone: "cyan", text: "Earnings call transcript" };
+  if (l.includes("earnings release")) return { badge: "Earnings", tone: "blue", text: "Earnings release", reg };
   if (l.includes("quarterly")) return { badge: "Results", tone: "sky", text: label.replace(/\s*\([^)]*\)/, ""), reg };
   if (l.includes("presentation")) return { badge: "Deck", tone: "teal", text: "Investor presentation" };
   if (l.includes("annual")) return { badge: "Annual", tone: "slate", text: label };
   if (l.includes("pledge")) return { badge: "Pledge", tone: "rose", text: "Promoter pledge / encumbrance", reg };
   if (l.includes("stake")) return { badge: "Stake", tone: "amber", text: "Substantial stake buy/sell", reg };
-  if (l.includes("insider")) return { badge: "Insider", tone: "violet", text: "Insider trade disclosure", reg };
+  if (l.includes("insider")) return { badge: "Insider", tone: "cyan", text: "Insider trade disclosure", reg };
   return { badge: "Filing", tone: "slate", text: label };
 }
 
@@ -64,8 +64,8 @@ function GroupedRows({ items, holdings }: { items: DigestItem[]; holdings: Row[]
         <li
           key={symbol}
           className={cn(
-            "grid grid-cols-[110px_1fr] items-start gap-3 rounded-xl border border-line px-3 py-2.5 transition hover:border-indigo-300 hover:shadow-sm",
-            hasThesis(list) ? "bg-gradient-to-r from-violet-50 to-transparent dark:from-violet-500/10" : "bg-card",
+            "grid grid-cols-[110px_1fr] items-start gap-3 rounded-xl border border-line px-3 py-2.5 transition hover:border-sky-300 hover:shadow-sm",
+            hasThesis(list) ? "bg-gradient-to-r from-teal-50 to-transparent dark:from-teal-500/10" : "bg-card",
           )}
         >
           <Sym symbol={symbol} holdings={holdings} />

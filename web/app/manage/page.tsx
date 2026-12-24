@@ -35,9 +35,9 @@ const today = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
-const input = "w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-fg outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20";
+const input = "w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-fg outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20";
 const btn = "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60";
-const primary = cn(btn, "bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/25 hover:brightness-110");
+const primary = cn(btn, "bg-brand text-white shadow-md shadow-sky-900/20 hover:brightness-110");
 const ghost = cn(btn, "border border-line bg-card text-fg hover:bg-chip");
 const iconBtn = "inline-grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition hover:bg-chip hover:text-fg disabled:cursor-not-allowed disabled:opacity-30";
 
@@ -110,7 +110,7 @@ function SymbolSearch({ onPick }: { onPick: (h: SearchHit) => void }) {
               >
                 <span className="w-28 shrink-0 font-semibold">{h.symbol}</span>
                 <span className="min-w-0 flex-1 truncate text-muted">{h.name}</span>
-                <Badge tone={h.exchange === "US" ? "indigo" : "amber"}>{h.exchange}</Badge>
+                <Badge tone={h.exchange === "US" ? "blue" : "amber"}>{h.exchange}</Badge>
               </button>
             </li>
           ))}
@@ -160,7 +160,7 @@ function HoldingForm({ portfolio, editing, onDone, onCancel }: { portfolio: stri
   );
 
   return (
-    <div className="mb-4 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/70 to-transparent p-4 dark:border-indigo-500/30 dark:from-indigo-500/10">
+    <div className="mb-4 rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50/70 to-transparent p-4 dark:border-sky-500/30 dark:from-sky-500/10">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="m-0 font-semibold">{editing ? `Edit ${editing.symbol}` : `Add holding to ${portfolio}`}</h3>
         <button className={iconBtn} onClick={onCancel} aria-label="Cancel">
@@ -172,7 +172,7 @@ function HoldingForm({ portfolio, editing, onDone, onCancel }: { portfolio: stri
           {(Object.keys(KIND_LABEL) as AssetKind[]).map((k) => (
             <button
               key={k}
-              className={cn("cursor-pointer rounded-full px-3 py-1 text-xs font-semibold ring-1 transition", kind === k ? "bg-indigo-500 text-white ring-indigo-500" : "bg-card text-muted ring-line hover:text-fg")}
+              className={cn("cursor-pointer rounded-full px-3 py-1 text-xs font-semibold ring-1 transition", kind === k ? "bg-sky-700 text-white ring-sky-700" : "bg-card text-muted ring-line hover:text-fg")}
               onClick={() => {
                 setKind(k);
                 setH(KIND_DEFAULTS[k]);
@@ -334,7 +334,7 @@ function TxnForm({ portfolio, onDone, onCancel }: { portfolio: string; onDone: (
 
 // ---------- portfolios panel ----------
 
-const EXCH_TONE: Record<string, "indigo" | "amber" | "violet" | "teal" | "slate"> = { US: "indigo", NSE: "amber", BSE: "amber", FUND: "violet", COMMODITY: "teal", CASH: "slate" };
+const EXCH_TONE: Record<string, "blue" | "amber" | "cyan" | "teal" | "slate"> = { US: "blue", NSE: "amber", BSE: "amber", FUND: "cyan", COMMODITY: "teal", CASH: "slate" };
 
 function PortfoliosPanel({ state, setState, flash }: { state: State; setState: (s: State) => void; flash: (m: string, err?: boolean) => void }) {
   const [selected, setSelected] = useState<string | null>(state.portfolios[0]?.name ?? null);
@@ -369,7 +369,7 @@ function PortfoliosPanel({ state, setState, flash }: { state: State; setState: (
         <h2>Portfolios</h2>
         <ul className="flex flex-col gap-1">
           {state.portfolios.map((x, i) => (
-            <li key={x.name} className={cn("flex items-center gap-0.5 rounded-xl py-1 pr-1 pl-2.5 transition", p?.name === x.name ? "bg-gradient-to-r from-indigo-500/15 to-violet-500/10 ring-1 ring-indigo-300 dark:ring-indigo-500/40" : "hover:bg-chip")}>
+            <li key={x.name} className={cn("flex items-center gap-0.5 rounded-xl py-1 pr-1 pl-2.5 transition", p?.name === x.name ? "bg-gradient-to-r from-sky-500/15 to-teal-500/10 ring-1 ring-sky-300 dark:ring-sky-500/40" : "hover:bg-chip")}>
               <button
                 className="min-w-0 flex-1 cursor-pointer truncate py-1 text-left text-sm font-medium"
                 onClick={() => {
@@ -598,7 +598,7 @@ function PersonalPanel({ state, setState, flash }: { state: State; setState: (s:
   const heading = (icon: React.ReactNode, title: string, action?: React.ReactNode) => (
     <div className="topbar">
       <h2 className="m-0 flex items-center gap-2">
-        <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-white">{icon}</span>
+        <span className="grid size-8 place-items-center rounded-lg bg-brand text-white">{icon}</span>
         {title}
       </h2>
       {action}
@@ -873,7 +873,7 @@ export default function ManagePage() {
           <ArrowLeft size={15} /> Back to dashboard
         </Link>
       </p>
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-4 rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4 rounded-3xl bg-hero px-6 py-6 text-white shadow-lg shadow-sky-900/20">
         <div>
           <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Manage</div>
           <h1 className="mt-1 text-2xl font-bold">Your portfolios, home & loans</h1>
@@ -894,7 +894,7 @@ export default function ManagePage() {
                 Refresh failed: {job.message}
               </span>
             ) : null}
-            <button onClick={refresh} disabled={job?.state === "running"} className={cn(btn, "bg-white text-indigo-700 shadow-md hover:bg-white/90", dirty && "ring-4 ring-amber-300/70")}>
+            <button onClick={refresh} disabled={job?.state === "running"} className={cn(btn, "bg-white text-sky-800 shadow-md hover:bg-white/90", dirty && "ring-4 ring-amber-300/70")}>
               <RefreshCw size={15} /> Refresh dashboard
             </button>
           </div>

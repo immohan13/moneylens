@@ -22,10 +22,10 @@ type Preview = { portfolio: string; accounts: string[]; items: Item[]; warnings:
 type Job = { state: string; message: string };
 
 const HEADERS = { "Content-Type": "application/json", "X-MoneyLens": "1" };
-const TONE = { new: "teal", changed: "indigo", missing: "amber", same: "slate" } as const;
+const TONE = { new: "teal", changed: "blue", missing: "amber", same: "slate" } as const;
 const LABEL = { new: "New", changed: "Changed", missing: "Not in accounts", same: "No change" };
 const primary =
-  "inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-indigo-500/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white shadow-md shadow-sky-900/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60";
 const secondary = "inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium transition hover:bg-chip disabled:opacity-60";
 
 const num = (v: number | null, digits = 2) => (v == null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: digits }));
