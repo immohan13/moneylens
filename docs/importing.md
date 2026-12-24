@@ -20,14 +20,14 @@ python -m pipeline.importer export.csv --portfolio "My Broker" --map symbol="Tic
 **Import → Connect Zerodha** reads your holdings through Zerodha's official [Kite MCP server](https://mcp.kite.trade) (free, no API key).
 
 1. Click **Connect Zerodha**, check that the consent page names *MoneyLens (local, read-only)* and returns to `127.0.0.1`, then sign in on Kite's own page.
-2. Pick a portfolio and click **Compare**. New, changed and missing stocks are listed; nothing is saved yet.
+2. Pick a portfolio, tick every account that belongs to it, and click **Compare**. New, changed and missing stocks are listed; nothing is saved yet.
 3. Click **Save**. Unchanged rows keep everything. Stocks that aren't in the account stay unless you tick **Remove**, which also deletes their saved trades. A backup goes to `.cache/backups/`.
 
 Good to know:
 
 - **Read-only.** The Kite server also has tools that place orders, GTTs and alerts. MoneyLens has a fixed list of read calls (`READ_ONLY` in `pipeline/kite.py`) and refuses anything else.
 - **Private.** Data goes from Zerodha to this computer. The login and fetched holdings are held in memory, never written to disk or sent to an AI model. You'll sign in again after a server restart or when Kite's session expires.
-- **One account at a time.** For another family member's account, disconnect and sign in with theirs.
+- **Several accounts.** Click **Add another account** and sign in again (log out at kite.zerodha.com first if it reuses the same login). Ticked accounts are added together; if the total is lower than the portfolio, you must confirm that no account is missing before saving.
 - **No trade dates.** Kite only exposes today's trades, so XIRR still needs a Console tradebook import.
 - **Costs.** When shares increase, the average price comes from Zerodha in INR and is converted at the current rate. When shares decrease, the existing USD cost is scaled down.
 - **Same-day trades.** Delivery buys made today are included. Same-day sells are only flagged, so sync again the next day.

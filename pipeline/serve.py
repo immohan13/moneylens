@@ -9,10 +9,10 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
   POST /api/refresh                                                                    -> rebuild dashboard data
   GET  /api/status                                                                     -> refresh progress
   POST /api/kite/login      {}                                                         -> Zerodha sign-in URL
-  GET  /api/kite/status                                                                -> connection state
-  POST /api/kite/preview    {portfolio}                                                -> Zerodha vs portfolio comparison
+  GET  /api/kite/status                                                                -> connected accounts
+  POST /api/kite/preview    {portfolio, accounts: [id]}                                -> accounts' combined holdings vs portfolio
   POST /api/kite/commit     {portfolio, remove: [symbol]}                              -> save the previewed changes, start refresh
-  POST /api/kite/logout     {}                                                         -> end the Zerodha session
+  POST /api/kite/logout     {account}                                                  -> end that account's Zerodha session
   GET  /callback/kite                                                                  -> Zerodha sign-in redirect (checked by OAuth state)
 """
 
@@ -125,14 +125,14 @@ class Handler(SimpleHTTPRequestHandler):
             if action == "login":
                 return self._json(200, {"url": kite.CONNECTION.start(self.server.server_address[1])})
             if action == "logout":
-                kite.CONNECTION.logout()
+                kite.CONNECTION.logout(str(payload.get("account") or ""))
                 return self._json(200, kite.CONNECTION.status())
             if action not in ("preview", "commit"):
                 return self._json(404, {"error": "not found"})
             if not importer.VALID_PORTFOLIO.match(portfolio):
                 return self._json(400, {"error": "Portfolio name: letters, numbers, spaces and .&()'- only (max 40)"})
             if action == "preview":
-                return self._json(200, kite.CONNECTION.preview(portfolio))
+                return self._json(200, kite.CONNECTION.preview(portfolio, [str(a) for a in payload.get("accounts") or []]))
             if JOB["state"] == "running":
                 return self._json(409, {"error": "A refresh is already running; try again when it finishes"})
             with manage.LOCK:

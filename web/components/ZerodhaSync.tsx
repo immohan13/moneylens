@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Link2, Loader2, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Link2, Loader2, LogOut, Plus, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -15,18 +15,28 @@ type Item = {
   avg_cost: number | null;
   today: number;
 };
-type Status = { connected: boolean; account: { id: string; name: string } | null; holdings: number; error: string };
-type Preview = { portfolio: string; items: Item[]; warnings: string[] };
+type Status = { accounts: { id: string; name: string; holdings: number }[]; error: string };
+type Preview = { portfolio: string; accounts: string[]; items: Item[]; warnings: string[]; fewer: number };
 type Job = { state: string; message: string };
 
 const HEADERS = { "Content-Type": "application/json", "X-MoneyLens": "1" };
 const TONE = { new: "teal", changed: "indigo", missing: "amber", same: "slate" } as const;
-const LABEL = { new: "New", changed: "Changed", missing: "Not in this account", same: "No change" };
+const LABEL = { new: "New", changed: "Changed", missing: "Not in Zerodha", same: "No change" };
 const primary =
   "inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-indigo-500/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60";
 const secondary = "inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium transition hover:bg-chip disabled:opacity-60";
 
 const num = (v: number | null, digits = 2) => (v == null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: digits }));
+
+// Remembers which accounts were compared with which portfolio, in this browser only.
+const MAP_KEY = "zerodha-accounts";
+const readMap = (): Record<string, string[]> => {
+  try {
+    return JSON.parse(localStorage.getItem(MAP_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+};
 
 async function post(action: string, body: object = {}) {
   const r = await fetch(`/api/kite/${action}`, { method: "POST", headers: HEADERS, body: JSON.stringify(body) });
@@ -38,6 +48,8 @@ async function post(action: string, body: object = {}) {
 export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [portfolio, setPortfolio] = useState("");
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [complete, setComplete] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [remove, setRemove] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -48,7 +60,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
     const s: Status = await fetch("/api/kite/status", { headers: HEADERS }).then((r) => r.json());
     setStatus(s);
     const failed = new URLSearchParams(window.location.search).get("zerodha") === "failed";
-    setError(s.error || (failed && !s.connected ? "Zerodha sign-in didn't finish or the link expired. Click Connect Zerodha to try again." : ""));
+    setError(s.error || (failed ? "Zerodha sign-in didn't finish or the link expired. Click Connect Zerodha to try again." : ""));
   }, []);
 
   useEffect(() => {
@@ -77,18 +89,33 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
   };
 
   const connect = () => run(async () => window.location.assign((await post("login")).url));
-  const disconnect = () =>
+  const disconnect = (account: string) =>
     run(async () => {
-      setStatus(await post("logout"));
+      setStatus(await post("logout", { account }));
       setPreview(null);
     });
+  const pickPortfolio = (name: string) => {
+    setPortfolio(name);
+    setPreview(null);
+    const saved = readMap()[name.trim()];
+    if (saved) setChosen(new Set(saved));
+  };
+  const toggle = (set: Set<string>, key: string, on: boolean) => {
+    const next = new Set(set);
+    if (on) next.add(key);
+    else next.delete(key);
+    return next;
+  };
   const compare = () =>
     run(async () => {
       setJob(null);
       setPreview(null);
       setRemove(new Set());
+      setComplete(false);
       try {
-        setPreview(await post("preview", { portfolio: portfolio.trim() }));
+        const name = portfolio.trim();
+        setPreview(await post("preview", { portfolio: name, accounts: selected }));
+        localStorage.setItem(MAP_KEY, JSON.stringify({ ...readMap(), [name]: selected }));
       } catch (e) {
         await loadStatus();
         throw e;
@@ -101,6 +128,8 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
       setJob(updated ? { state: "running", message: `Saved ${updated} changes. Refreshing the dashboard…` } : { state: "done", message: "Nothing to change." });
     });
 
+  const accounts = status?.accounts ?? [];
+  const selected = accounts.filter((a) => chosen.has(a.id)).map((a) => a.id);
   const count = (s: Item["status"]) => preview?.items.filter((i) => i.status === s).length ?? 0;
   const changes = count("new") + count("changed") + remove.size;
   const shown = preview?.items.filter((i) => i.status !== "same") ?? [];
@@ -111,16 +140,10 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
         <h2 className="flex items-center gap-2" style={{ margin: 0 }}>
           <Link2 size={18} className="text-accent" /> Connect Zerodha
         </h2>
-        {status?.connected && (
-          <span className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge tone="teal">
-              {status.account?.id} {status.account?.name}
-            </Badge>
-            <span className="text-muted">{status.holdings} holdings</span>
-            <button className={secondary} onClick={disconnect} disabled={busy}>
-              <LogOut size={14} /> Disconnect
-            </button>
-          </span>
+        {accounts.length > 0 && (
+          <button className={secondary} onClick={connect} disabled={busy}>
+            <Plus size={14} /> Add another account
+          </button>
         )}
       </div>
 
@@ -130,7 +153,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
         </div>
       )}
 
-      {status && !status.connected && (
+      {status && !accounts.length && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted">Read your holdings straight from Zerodha instead of uploading a file. You sign in on Kite&apos;s own page and review every change before it&apos;s saved.</p>
           <button className={primary} onClick={connect} disabled={busy}>
@@ -139,36 +162,54 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
         </div>
       )}
 
-      {status?.connected && (
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="text-sm">
-            <span className="mb-1 block text-muted">Compare with portfolio</span>
-            <input
-              className="search"
-              list="zerodha-portfolios"
-              placeholder="Pick one or type a new name"
-              value={portfolio}
-              onChange={(e) => {
-                setPortfolio(e.target.value);
-                setPreview(null);
-              }}
-            />
-            <datalist id="zerodha-portfolios">
-              {portfolios.map((p) => (
-                <option key={p} value={p} />
+      {accounts.length > 0 && (
+        <>
+          <div className="mb-3 flex flex-wrap items-end gap-2">
+            <label className="text-sm">
+              <span className="mb-1 block text-muted">Compare with portfolio</span>
+              <input className="search" list="zerodha-portfolios" placeholder="Pick one or type a new name" value={portfolio} onChange={(e) => pickPortfolio(e.target.value)} />
+              <datalist id="zerodha-portfolios">
+                {portfolios.map((p) => (
+                  <option key={p} value={p} />
+                ))}
+              </datalist>
+            </label>
+            <button className={primary} onClick={compare} disabled={busy || !portfolio.trim() || !selected.length || job?.state === "running"}>
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Compare
+            </button>
+          </div>
+          <fieldset className="mb-1">
+            <legend className="mb-1 text-sm text-muted">Accounts in this portfolio (tick all that belong to it)</legend>
+            <div className="flex flex-wrap gap-2">
+              {accounts.map((a) => (
+                <div key={a.id} className="flex items-center gap-2 rounded-xl border border-line py-1.5 pr-1.5 pl-3 text-sm">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={chosen.has(a.id)}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setChosen((s) => toggle(s, a.id, on));
+                        setPreview(null);
+                      }}
+                    />
+                    <span className="font-semibold">{a.id}</span> {a.name} <span className="text-muted">· {a.holdings} holdings</span>
+                  </label>
+                  <button className="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-chip" onClick={() => disconnect(a.id)} disabled={busy} aria-label={`Disconnect ${a.id}`} title="Disconnect">
+                    <LogOut size={14} />
+                  </button>
+                </div>
               ))}
-            </datalist>
-          </label>
-          <button className={primary} onClick={compare} disabled={busy || !portfolio.trim() || job?.state === "running"}>
-            {busy ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Compare
-          </button>
-        </div>
+            </div>
+          </fieldset>
+          <p className="small muted mt-2">If Zerodha signs you straight into the same account, log out at kite.zerodha.com first, then add the next one.</p>
+        </>
       )}
 
       {preview && (
         <div className="mt-4">
           <p className="mb-2 text-sm">
-            <b>{count("new")}</b> new · <b>{count("changed")}</b> changed · <b>{count("missing")}</b> not in this account · <b>{count("same")}</b> unchanged
+            <b>{count("new")}</b> new · <b>{count("changed")}</b> changed · <b>{count("missing")}</b> not in Zerodha · <b>{count("same")}</b> unchanged
           </p>
           {preview.warnings.length > 0 && (
             <ul className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
@@ -214,12 +255,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
                             checked={remove.has(i.symbol)}
                             onChange={(e) => {
                               const checked = e.target.checked;
-                              setRemove((s) => {
-                                const next = new Set(s);
-                                if (checked) next.add(i.symbol);
-                                else next.delete(i.symbol);
-                                return next;
-                              });
+                              setRemove((s) => toggle(s, i.symbol, checked));
                             }}
                           />
                         )}
@@ -230,8 +266,19 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
               </table>
             </div>
           )}
-          {count("missing") > 0 && <p className="small muted mt-2">Stocks that aren&apos;t in this Zerodha account stay in the portfolio unless you tick Remove, which also deletes their saved trades here (a backup is kept).</p>}
-          <button className={`${primary} mt-3`} onClick={save} disabled={busy || !changes}>
+          {count("missing") > 0 && <p className="small muted mt-2">Stocks that aren&apos;t in the ticked accounts stay in the portfolio unless you tick Remove, which also deletes their saved trades here (a backup is kept).</p>}
+          {preview.fewer > 0 && (
+            <label className="mt-3 flex cursor-pointer gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+              <TriangleAlert size={18} className="shrink-0" />
+              <span>
+                <b>{preview.fewer}</b> stocks have fewer shares in {preview.accounts.join(" + ")} than in {preview.portfolio}. If this portfolio also covers another account, add and tick that account first, or saving will drop those shares.
+                <span className="mt-1.5 flex items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={complete} onChange={(e) => setComplete(e.target.checked)} /> These are all the accounts in {preview.portfolio}
+                </span>
+              </span>
+            </label>
+          )}
+          <button className={`${primary} mt-3`} onClick={save} disabled={busy || !changes || (preview.fewer > 0 && !complete)}>
             {busy && <Loader2 size={15} className="animate-spin" />}
             {changes ? `Save ${changes} change${changes === 1 ? "" : "s"} to ${preview.portfolio}` : "Already up to date"}
           </button>

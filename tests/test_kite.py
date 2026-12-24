@@ -25,7 +25,8 @@ class Resp:
 class FakeKite:
     """Stands in for mcp.kite.trade: registration, token exchange and tool calls."""
 
-    def __init__(self, holdings, positions=()):
+    def __init__(self, holdings, positions=(), user="AB1234"):
+        self.user = user
         self.data = {"holdings": holdings, "positions": list(positions)}
         self.calls, self.token_form, self.expired = [], None, False
 
@@ -48,22 +49,23 @@ class FakeKite:
             rows = self.data[args["mode"]][args["from"] : args["from"] + 2]  # small server pages
             out = {"data": rows, "pagination": {"has_more": args["from"] + 2 < len(self.data[args["mode"]])}}
         else:
-            out = {"user_id": "AB1234", "user_shortname": "Test", "email": "x@example.com"}
+            out = {"user_id": self.user, "user_shortname": "Test", "email": "x@example.com"}
         return Resp({"jsonrpc": "2.0", "id": json["id"], "result": {"content": [{"type": "text", "text": "{}"}], "structuredContent": out}}, sse=True)
 
 
 def h(sym, qty, avg, exchange="NSE", **kw):
-    return {"tradingsymbol": sym, "exchange": exchange, "isin": kw.pop("isin", "INE000000000"), "quantity": qty, "t1_quantity": 0, "collateral_quantity": 0, "average_price": avg, **kw}
+    kw.setdefault("isin", f"INE{sym}")
+    return {"tradingsymbol": sym, "exchange": exchange, "quantity": qty, "t1_quantity": 0, "collateral_quantity": 0, "average_price": avg, **kw}
 
 
 @pytest.fixture
 def connect(monkeypatch, tmp_path):
     monkeypatch.setattr(manage, "CACHE", tmp_path / ".cache")
 
-    def go(fake):
+    def go(fake, conn=None):
         monkeypatch.setattr(kite.requests, "post", fake.post)
         monkeypatch.setattr(kite.requests.Session, "post", lambda self, url, **kw: fake.post(url, **kw))
-        conn = kite.Connection()
+        conn = conn or kite.Connection()
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(conn.start(4321)).query))
         conn.finish({"state": q["state"], "code": "abc"})
         return conn, q
@@ -74,7 +76,7 @@ def connect(monkeypatch, tmp_path):
 def test_login_uses_pkce_and_single_use_state(connect):
     fake = FakeKite([h("INFY", 10, 1500), h("TCS", 2, 3000), h("WIPRO", 5, 300)])
     conn, q = connect(fake)
-    assert conn.status() == {"connected": True, "account": {"id": "AB1234", "name": "Test"}, "holdings": 3, "error": ""}  # 3 rows = 2 pages
+    assert conn.status() == {"accounts": [{"id": "AB1234", "name": "Test", "holdings": 3}], "error": ""}  # 3 rows = 2 pages
     digest = hashlib.sha256(fake.token_form["code_verifier"].encode()).digest()
     assert q["code_challenge"] == base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
     assert q["redirect_uri"] == fake.token_form["redirect_uri"] == "http://127.0.0.1:4321/callback/kite"
@@ -83,7 +85,7 @@ def test_login_uses_pkce_and_single_use_state(connect):
     conn.start(4321)
     with pytest.raises(kite.KiteError):
         conn.finish({"state": "forged", "code": "abc"})
-    assert conn.status()["connected"]  # a forged callback can't disturb the session
+    assert conn.status()["accounts"]  # a forged callback can't disturb the session
 
 
 def test_trading_tools_are_never_sent(connect):
@@ -92,7 +94,7 @@ def test_trading_tools_are_never_sent(connect):
     before = list(fake.calls)
     for tool, mode in (("orders", "place"), ("gtt", "place"), ("alerts", "create"), ("portfolio", "margins")):
         with pytest.raises(kite.KiteError):
-            conn.client.call(tool, mode)
+            conn.accounts["AB1234"].client.call(tool, mode)
     assert fake.calls == before
 
 
@@ -119,11 +121,11 @@ def test_preview_then_commit(connect, tmp_path, monkeypatch):
     (tmp_path / "transactions.csv").write_text(
         ",".join(manage.TXN_HEADER) + "\nP,Gone Ltd,NSE:GONE,BUY,2026-01-02,4,10,40,INR\nOTHER,Gone Ltd,NSE:GONE,BUY,2026-01-02,1,10,10,INR\n", encoding="utf-8"
     )
-    monkeypatch.setattr(kite, "_bse_code", lambda isin: "500001" if isin == "INEBSE" else None)
-    fake = FakeKite([h("SAME", 10, 9), h("MORE-BE", 15, 90), h("LESS", 5, 80), h("BSEONLY", 3, 7, exchange="BSE", isin="INEBSE"), h("FRESH", 2, 20)])
+    monkeypatch.setattr(kite, "_bse_isin", lambda code: "INEBSE")
+    fake = FakeKite([h("SAME", 10, 9), h("MORE-BE", 15, 90), h("LESS", 5, 80), h("BSEONLY", 3, 7, isin="INEBSE"), h("FRESH", 2, 20)])
     conn, _ = connect(fake)
 
-    items = conn.preview("P", root=tmp_path)["items"]
+    items = conn.preview("P", ["AB1234"], root=tmp_path)["items"]
     assert {i["symbol"]: i["status"] for i in items} == {"FRESH": "new", "MORE": "changed", "LESS": "changed", "GONE": "missing", "KEPT": "missing", "SAME": "same", "500001": "same"}
 
     assert set(conn.commit("P", {"GONE", "SAME"}, root=tmp_path)) == {"FRESH", "MORE", "LESS", "GONE"}  # only `missing` rows can be removed
@@ -144,5 +146,20 @@ def test_expired_login_disconnects(connect, tmp_path):
     conn, _ = connect(fake)
     fake.expired = True
     with pytest.raises(kite.KiteError, match="expired"):
-        conn.preview("P", root=tmp_path)
-    assert not conn.status()["connected"] and "expired" in conn.status()["error"]
+        conn.preview("P", ["AB1234"], root=tmp_path)
+    assert conn.status()["accounts"] == []
+
+
+def test_portfolio_combines_several_accounts(connect, tmp_path, monkeypatch):
+    (tmp_path / "holdings.csv").write_text("portfolio,symbol,exchange,name,quantity,avg_cost\nP,INFY,NSE,Infosys,15,1400\nP,TCS,NSE,TCS,2,3000\n", encoding="utf-8")
+    conn, _ = connect(FakeKite([h("INFY", 10, 1000)]))
+    fake_a = conn.accounts["AB1234"].rows
+    one = conn.preview("P", ["AB1234"], root=tmp_path)
+    assert one["fewer"] == 2  # INFY down, TCS missing: looks like part of the portfolio is elsewhere
+    second = FakeKite([h("INFY", 5, 1600), h("TCS", 2, 3000)], user="CD5678")
+    monkeypatch.setattr(kite.Account, "refresh", lambda self, real=kite.Account.refresh: setattr(self, "rows", fake_a) if self.id == "AB1234" else real(self))
+    connect(second, conn)
+    both = conn.preview("P", ["AB1234", "CD5678"], root=tmp_path)
+    assert (both["fewer"], {i["symbol"]: (i["status"], i["quantity"], i["avg_cost"]) for i in both["items"]}) == (0, {"INFY": ("same", 15, 1200), "TCS": ("same", 2, 3000)})
+    conn.logout("CD5678")
+    assert [a["id"] for a in conn.status()["accounts"]] == ["AB1234"]

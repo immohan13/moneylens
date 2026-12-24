@@ -1,7 +1,8 @@
 """Read-only Zerodha sync through the official Kite MCP server (https://mcp.kite.trade).
 
 The user signs in on Kite's own page (OAuth + PKCE); this app never sees the password. The access token and the
-fetched holdings live in memory only, so restarting the server disconnects. The Kite server also offers tools that
+fetched holdings live in memory only, so restarting the server disconnects. Several accounts can be connected, and a
+portfolio can be compared with any combination of them. The Kite server also offers tools that
 can place orders, GTTs and alerts; READ_ONLY lists the only calls this client will ever send.
 """
 
@@ -18,7 +19,7 @@ from pathlib import Path
 import requests
 
 from . import bse, manage
-from .config import ROOT
+from .config import ROOT, cache_get, cache_put
 
 BASE = "https://mcp.kite.trade"
 MCP_URL = f"{BASE}/mcp"
@@ -142,15 +143,47 @@ def _bse_code(isin: str) -> str | None:
     return m.group(1) if m and isin in text else None
 
 
+def _bse_isin(code: str) -> str | None:
+    cached = cache_get("bse_isin", code)
+    if cached:
+        return cached["isin"]
+    try:
+        isin = (bse._get("ComHeadernew/w", {"quotetype": "EQ", "scripcode": code, "seriesid": ""}) or {}).get("ISIN")
+    except Exception:  # noqa: BLE001
+        return None
+    if isin:
+        cache_put("bse_isin", code, {"isin": isin})
+    return isin
+
+
+def merge_accounts(accounts: list[list[dict]]) -> list[dict]:
+    """Add up the same stock across accounts, with a share-weighted average cost."""
+    out: dict[str, dict] = {}
+    for r in (r for rows in accounts for r in rows):
+        sym = re.sub(r"-(EQ|BE|BZ)$", "", r["symbol"])
+        o = out.get(r["isin"] or sym) or out.get(sym)
+        if o is None:
+            o = out[sym] = {**r, "symbol": sym}
+            if r["isin"]:
+                out[r["isin"]] = o
+            continue
+        total = o["quantity"] + r["quantity"]
+        o["avg_cost"] = (o["quantity"] * o["avg_cost"] + r["quantity"] * r["avg_cost"]) / total
+        o["quantity"], o["today"] = total, o["today"] + r["today"]
+    return list({id(o): o for o in out.values()}.values())
+
+
 def plan(rows: list[dict], existing: list[dict]) -> list[dict]:
     """Compare Zerodha rows with a portfolio's holdings.csv rows. Status: new | changed | same | missing."""
     india = {h["symbol"].upper(): h for h in existing if (h.get("exchange") or "").upper() in INDIA}
+    # Rows stored by BSE scrip code are the same stock Zerodha may list under its NSE symbol.
+    by_isin = {_bse_isin(s): s for s in india if s.isdigit()}
     matched, items = set(), []
     for r in rows:
         sym, exch = re.sub(r"-(EQ|BE|BZ)$", "", r["symbol"]), r["exchange"]
-        if sym not in india and exch == "BSE":
+        if sym not in india and r["isin"]:
             # BSE-only stocks are stored by scrip code, which prices and filings need.
-            sym = _bse_code(r["isin"]) or sym
+            sym = by_isin.get(r["isin"]) or (_bse_code(r["isin"]) if exch == "BSE" else None) or sym
         old = india.get(sym)
         if old:
             matched.add(sym)
@@ -206,24 +239,32 @@ def apply(portfolio: str, items: list[dict], remove: set[str], root: Path = ROOT
     return touched
 
 
-# ---------- login + session (one at a time, in memory) ----------
+# ---------- login + sessions (in memory) ----------
+
+class Account:
+    def __init__(self, client: McpClient):
+        self.client = client
+        profile = client.call("portfolio", "profile")
+        self.id = str(profile.get("user_id") or "")
+        self.name = profile.get("user_shortname") or profile.get("user_name") or ""
+        if not self.id:
+            raise KiteError("Zerodha didn't say which account this is; connect again")
+        self.refresh()
+
+    def refresh(self) -> None:
+        self.rows, self.warnings = combine(self.client.call_all("portfolio", "holdings"), self.client.call_all("portfolio", "positions"))
+
 
 class Connection:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.pending: dict | None = None
-        self.client: McpClient | None = None
-        self.account: dict | None = None
-        self.rows: list[dict] = []
-        self.warnings: list[str] = []
+        self.accounts: dict[str, Account] = {}
         self.plans: dict[str, list[dict]] = {}
         self.error = ""
 
     def status(self) -> dict:
-        return {"connected": self.client is not None, "account": self.account, "holdings": len(self.rows), "error": self.error}
-
-    def _reset(self) -> None:
-        self.client, self.account, self.rows, self.warnings, self.plans = None, None, [], [], {}
+        return {"accounts": [{"id": a.id, "name": a.name, "holdings": len(a.rows)} for a in list(self.accounts.values())], "error": self.error}
 
     def start(self, port: int) -> str:
         """Register this app and return the Zerodha sign-in URL."""
@@ -251,7 +292,6 @@ class Connection:
             if not p or time.time() - p["at"] > LOGIN_TTL or not secrets.compare_digest(query.get("state", "").encode(), p["state"].encode()):
                 raise KiteError("This login link is invalid or expired; connect again")
             self.pending = None
-            self._reset()
             try:
                 if query.get("error") or not query.get("code"):
                     raise KiteError("Zerodha login was cancelled")
@@ -264,32 +304,31 @@ class Connection:
                     token = r.json()["access_token"]
                 except (requests.RequestException, KeyError, ValueError) as e:
                     raise KiteError(f"Zerodha login failed ({type(e).__name__})") from None
-                self.client = McpClient(token)
-                self._load()
+                account = Account(McpClient(token))
+                self.accounts[account.id] = account
+                self.plans = {}
             except KiteError as e:
-                self._reset()
                 self.error = str(e)
                 raise
 
-    def _load(self) -> None:
-        profile = self.client.call("portfolio", "profile")
-        self.account = {"id": profile.get("user_id") or "", "name": profile.get("user_shortname") or profile.get("user_name") or ""}
-        self.rows, self.warnings = combine(self.client.call_all("portfolio", "holdings"), self.client.call_all("portfolio", "positions"))
-
-    def preview(self, portfolio: str, root: Path = ROOT) -> dict:
+    def preview(self, portfolio: str, ids: list[str], root: Path = ROOT) -> dict:
         with self.lock:
-            if not self.client:
-                raise KiteError("Connect to Zerodha first")
-            try:
-                self._load()
-            except KiteError as e:
-                self._reset()
-                self.error = str(e)
-                raise
+            chosen = [self.accounts[i] for i in dict.fromkeys(ids) if i in self.accounts]
+            if not chosen:
+                raise KiteError("Connect and select at least one Zerodha account")
+            for acc in chosen:
+                try:
+                    acc.refresh()
+                except KiteError as e:
+                    if "expired" in str(e):
+                        del self.accounts[acc.id]
+                    raise KiteError(f"{acc.id}: {e}") from None
+            warnings = [f"{a.id}: {w}" for a in chosen for w in a.warnings]
             _, holdings = manage._read_csv(manage._paths(root)["holdings"], manage.HOLDINGS_HEADER)
-            items = plan(self.rows, [h for h in holdings if h["portfolio"] == portfolio])
+            items = plan(merge_accounts([a.rows for a in chosen]), [h for h in holdings if h["portfolio"] == portfolio])
+            fewer = sum(i["status"] == "missing" or (i["status"] == "changed" and i["quantity"] < i["old_quantity"]) for i in items)
             self.plans = {portfolio: items}
-            return {"portfolio": portfolio, "account": self.account, "items": items, "warnings": self.warnings}
+            return {"portfolio": portfolio, "accounts": [a.id for a in chosen], "items": items, "warnings": warnings, "fewer": fewer}
 
     def commit(self, portfolio: str, remove: set[str], root: Path = ROOT) -> list[str]:
         """Apply exactly what was previewed, once."""
@@ -299,14 +338,13 @@ class Connection:
                 raise KiteError("Preview this portfolio first")
             return apply(portfolio, items, remove, root)
 
-    def logout(self) -> None:
+    def logout(self, account_id: str) -> None:
         with self.lock:
-            client = self.client
-            self._reset()
-            self.error = ""
-            if client:
+            acc = self.accounts.pop(account_id, None)
+            self.plans, self.error = {}, ""
+            if acc:
                 try:
-                    client.call("session", "logout")
+                    acc.client.call("session", "logout")
                 except KiteError:
                     pass
 
