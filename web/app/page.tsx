@@ -166,6 +166,8 @@ export default function Home() {
         gain={gain}
         gainPct={cost ? (gain / cost) * 100 : null}
         holdings={rows.length + (cdShown ? deposits.length : 0)}
+        dividends={data.dividends?.[tab]}
+        all={tab === "All"}
       />
 
       {(data.value_history?.[tab]?.length ?? 0) > 3 && (

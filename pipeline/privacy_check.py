@@ -20,7 +20,7 @@ import sys
 from .config import ROOT
 
 PRIVATE_PATHS = re.compile(
-    r"(^|/)(holdings\.csv|transactions\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
+    r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
     r"|^web/public/data/|^web/out/|^\.cache/"
 )
 SECRETS = {

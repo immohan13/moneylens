@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
-from . import bse, extract, history, networth, prices, returns, sec
+from . import bse, dividends, extract, history, networth, prices, returns, sec
 from .config import HOLDINGS_FILE, OUT, ROOT, TRANSACTIONS_FILE
 from .holdings import Holding, load_all
 from .insights import LLM, company_insight, portfolio_digest
@@ -297,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
         "portfolios": _tab_order([h.portfolio for h in holdings]),
         "portfolio_returns": portfolio_returns,
         "networth": networth.build(),
+        "dividends": dividends.summarize(holdings, dividends.fetch_per_share(holdings), dividends.load_recorded(), flows, usd_inr, today),
         "value_history": history.value_history(holdings, quotes, prices.FX_HISTORY, {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}),
         "holdings": rows,
     }

@@ -1,6 +1,8 @@
-import { Activity, Layers, Settings2, TrendingDown, TrendingUp, Upload, Wallet } from "lucide-react";
+import { Activity, HandCoins, Layers, Settings2, TrendingDown, TrendingUp, Upload, Wallet } from "lucide-react";
 import Link from "next/link";
+import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import type { Dividends } from "@/lib/data";
 import { ago, moneyBig, pct, signedMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +22,11 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value:
       <div className="pointer-events-none absolute -bottom-20 left-1/3 size-56 rounded-full bg-teal-300/20 blur-3xl" />
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Money Lens</div>
-          <div className="mt-1 text-4xl font-bold tracking-tight">{moneyBig(value + cds)}</div>
+          <div className="flex items-center gap-2.5">
+            <Logo size={34} />
+            <span className="text-lg font-bold tracking-tight">Money Lens</span>
+          </div>
+          <div className="mt-2 text-4xl font-bold tracking-tight">{moneyBig(value + cds)}</div>
           {cds > 0 && (
             <div className="mt-1 text-sm text-white/90">
               Stocks, funds &amp; gold {moneyBig(value)} + CDs {moneyBig(cds)}
@@ -83,14 +88,55 @@ export function StatCard({ kind, label, value, sub, tone }: { kind: keyof typeof
   );
 }
 
-export function StatRow({ value, valueNote, day, dayPct, gain, gainPct, holdings }: { value: number; valueNote?: string; day: number; dayPct: number | null; gain: number; gainPct: number | null; holdings: number }) {
+const monthYear = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+const fullDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+function DividendCard({ d, all }: { d: Dividends; all: boolean }) {
+  const period = d.since ? `since ${monthYear(d.since)}` : all ? "all portfolios" : "last 12 months";
+  const source = d.recorded ? (d.estimated ? "partly estimated" : "from statements") : "estimated, before tax";
+  const items = [
+    { label: "Received", value: moneyBig(d.received), note: `${period}, ${source}`, title: d.recorded ? `After ${moneyBig(d.withheld)} tax and fees` : "Dividend per share × shares held, assumed paid about 30 days after the ex-date" },
+    ...(d.pending >= 1 ? [{ label: "Declared, not paid yet", value: moneyBig(d.pending), note: "part of the next 12 months", title: undefined }] : []),
+    { label: "Expected, next 12 months", value: moneyBig(d.forward), note: "if payouts stay the same", title: "Last 12 months' dividends per share × shares held today" },
+    ...(d.xirr_pct != null ? [{ label: "XIRR with dividends", value: pct(d.xirr_pct, 1), note: "for stocks held today", title: undefined }] : []),
+  ];
+  return (
+    <section className="mb-5 flex flex-wrap items-center gap-x-10 gap-y-4 rounded-2xl border border-line bg-card p-4 shadow-sm" aria-label="Dividends">
+      <div className="flex items-center gap-3.5">
+        <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-teal-600 to-emerald-500 text-white shadow-md">
+          <HandCoins size={20} />
+        </div>
+        <div>
+          <div className="font-semibold">Dividends</div>
+          <div className="text-xs text-muted">
+            As of {fullDate(d.as_of)}
+            <br />
+            Not in value or gain
+          </div>
+        </div>
+      </div>
+      {items.map((i) => (
+        <div key={i.label} title={i.title}>
+          <div className="text-[11px] font-semibold tracking-wider text-muted uppercase">{i.label}</div>
+          <div className="text-xl font-bold tracking-tight">{i.value}</div>
+          <div className="text-xs font-medium text-muted">{i.note}</div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export function StatRow({ value, valueNote, day, dayPct, gain, gainPct, holdings, dividends, all = false }: { value: number; valueNote?: string; day: number; dayPct: number | null; gain: number; gainPct: number | null; holdings: number; dividends?: Dividends; all?: boolean }) {
   const t = (v: number) => (v > 0 ? "up" : v < 0 ? "down" : "");
   return (
-    <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
-      <StatCard kind="value" label="Value" value={moneyBig(value)} sub={valueNote} />
-      <StatCard kind="day" label="Day change" value={signedMoney(day)} sub={pct(dayPct)} tone={t(day)} />
-      <StatCard kind={gain >= 0 ? "gain" : "loss"} label="Total gain/loss" value={signedMoney(gain)} sub={pct(gainPct)} tone={t(gain)} />
-      <StatCard kind="holdings" label="Holdings" value={String(holdings)} />
-    </div>
+    <>
+      <div className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+        <StatCard kind="value" label="Value" value={moneyBig(value)} sub={valueNote} />
+        <StatCard kind="day" label="Day change" value={signedMoney(day)} sub={pct(dayPct)} tone={t(day)} />
+        <StatCard kind={gain >= 0 ? "gain" : "loss"} label="Total gain/loss" value={signedMoney(gain)} sub={pct(gainPct)} tone={t(gain)} />
+        <StatCard kind="holdings" label="Holdings" value={String(holdings)} />
+      </div>
+      {dividends && <DividendCard d={dividends} all={all} />}
+    </>
   );
 }

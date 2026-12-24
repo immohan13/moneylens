@@ -1,4 +1,4 @@
-# Money Lens
+# <img src="web/app/icon.svg" width="40" alt="" /> Money Lens
 
 A personal finance dashboard for US and Indian (NSE/BSE) investors. It's like Google Finance, plus the research Google Finance doesn't give you: taste-ranked snippets from earnings call transcripts, quarterly results, investor presentations and annual reports; exchange filings (including insider/promoter disclosures); latest news; XIRR and 1-year returns; allocation, heatmap and value charts; a home and net-worth view with loan amortization; and optional AI insights (including fully local models).
 
@@ -52,10 +52,11 @@ The first full run downloads every transcript and annual report (roughly 15 minu
 | --- | --- |
 | `holdings.csv` | Snapshot: `portfolio,symbol,exchange,name,quantity,avg_cost,cost_basis_usd`. `exchange` is `US`, `NSE` or `BSE` (BSE uses the numeric scrip code). Use `avg_cost` in the stock's currency or `cost_basis_usd`. Optional `bse_code` column for NSE symbols the BSE lookup can't resolve. Tabs appear in the order portfolios first appear in this file. Optional columns for non-stock holdings: `type` (`equity`, `commodity`, `fund`), `yf_symbol` (Yahoo ticker override, e.g. `GC=F` for gold), `price` / `prev_close` (manual price for funds with no public feed, such as 401k collective trusts) and `news_query`. For XIRR on holdings without a transaction history, add `first_buy` (YYYY-MM-DD, treated as one purchase) or `contrib_start` (YYYY-MM, cost spread as equal monthly contributions); both are marked approximate. |
 | `transactions.csv` | Google Finance transaction export (`Portfolio,Asset Name,Ticker,Type,Date,Shares,Price…,Total…`). When its net share count matches the snapshot it supplies the exact average cost, first-buy date and lot history; otherwise the snapshot wins and a warning is shown. Add an undated `UNTRACKED` row (shares + total cost) for older buys missing from the export. |
+| `dividends.csv` | Optional dividends from your broker statements: `Portfolio,Symbol,Date,Amount (USD),Withheld (USD)`. Later or missing payments are estimated from dividend history and the shares held on each ex-date. Shown on each portfolio's Dividends card, never in value or gain. |
 | `taste.yaml` | What you care about. Topics and keywords rank snippets; `profile` steers the AI. |
 | `personal.yaml` | Optional home, vehicles, loans and CDs for the Home, CDs and Net worth tabs (principal/interest paid to date via amortization, CD interest accrued to date). See `personal.example.yaml`. |
 
-Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `portfolios.json`, `accounts.json`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
+Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `portfolios.json`, `accounts.json`, `dividends.csv`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
 
 ### Privacy guard
 

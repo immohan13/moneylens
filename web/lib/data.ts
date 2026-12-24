@@ -124,6 +124,18 @@ export type NetWorth = {
   liabilities: number;
 };
 
+export type Dividends = {
+  received: number;
+  withheld: number;
+  estimated: number;
+  pending: number;
+  forward: number;
+  since: string | null;
+  recorded: boolean;
+  as_of: string;
+  xirr_pct: number | null;
+};
+
 export type Portfolio = {
   generated_at: string;
   usd_inr: number;
@@ -136,6 +148,7 @@ export type Portfolio = {
   portfolio_returns?: Record<string, Return>;
   holdings: Row[];
   networth?: NetWorth | null;
+  dividends?: Record<string, Dividends>;
   value_history?: Record<string, { date: string; value: number }[]>;
 };
 
