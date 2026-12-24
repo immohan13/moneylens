@@ -17,3 +17,13 @@ def test_value_history_converts_inr_and_holds_unpriced_flat():
     assert [p["value"] for p in h["P"]] == [30.0, 32.0, 44.0, 66.0]
     assert [p["value"] for p in h["Q"]] == [50.0] * 4
     assert h["All"][-1]["value"] == 116.0
+
+
+def test_single_close_still_gives_a_price():
+    import pandas as pd
+
+    from pipeline.prices import _quote_from_series
+
+    q = _quote_from_series(pd.Series([None, 370.0], index=pd.to_datetime(["2026-12-23", "2026-12-24"])))
+    assert (q["price"], q["prev_close"], q["change_1y_pct"], q["hist"]) == (370.0, 370.0, None, {"2026-12-25": 370.0})
+    assert _quote_from_series(pd.Series([None], index=pd.to_datetime(["2026-12-24"]), dtype=float)) is None

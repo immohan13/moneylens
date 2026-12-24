@@ -16,14 +16,15 @@ FX_CHANGE: dict[str, float | None] = {}
 
 def _quote_from_series(s: pd.Series) -> dict | None:
     s = s.dropna()
-    if len(s) < 2:
+    if s.empty:
         return None
     last_year = s.tail(252)
     spark = s.tail(90)
     step = max(1, len(spark) // 45)
     return {
         "price": float(s.iloc[-1]),
-        "prev_close": float(s.iloc[-2]),
+        # Yahoo keeps only the latest close for some small listings (e.g. NSE SME stocks); their day change shows as zero.
+        "prev_close": float(s.iloc[-2] if len(s) > 1 else s.iloc[-1]),
         "as_of": s.index[-1].strftime("%Y-%m-%d"),
         "high_52w": float(last_year.max()),
         "low_52w": float(last_year.min()),
