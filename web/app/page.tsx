@@ -121,7 +121,7 @@ export default function Home() {
 
   return (
     <>
-      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} model={data.ai_model} />
+      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} />
 
       {data.warnings.length > 0 && (
         <details className="banner">
@@ -143,7 +143,7 @@ export default function Home() {
       {nw && tab === HOME_TAB ? (
         <HomeView nw={nw} />
       ) : nw && tab === NET_WORTH_TAB ? (
-        <NetWorthView nw={nw} investments={investmentTotal} />
+        <NetWorthView nw={nw} investments={investmentTotal} usdInr={data.usd_inr} />
       ) : (
         <>
       <StatRow

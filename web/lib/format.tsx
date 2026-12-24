@@ -7,6 +7,15 @@ export const money = (v: number | null | undefined, currency: "USD" | "INR" = "U
 
 export const moneyBig = (v: number | null | undefined) => (v == null ? "—" : usd0.format(v));
 
+const inr0 = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+export const inrBig = (v: number) => inr0.format(v);
+
+/** Indian-style magnitude, e.g. "10.92 crore" or "36.69 lakh". */
+export const inrWords = (v: number) => {
+  const a = Math.abs(v);
+  return a >= 1e7 ? `${(v / 1e7).toFixed(2)} crore` : a >= 1e5 ? `${(v / 1e5).toFixed(2)} lakh` : "";
+};
+
 export const signedMoney = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : "-"}${usd.format(Math.abs(v))}`);
 
 export const pct = (v: number | null | undefined, digits = 2) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`);

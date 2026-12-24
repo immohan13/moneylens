@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import type { Loan, NetWorth } from "@/lib/data";
-import { money, moneyBig, pct, signedMoney, tone } from "@/lib/format";
+import { inrBig, inrWords, money, moneyBig, pct, signedMoney, tone } from "@/lib/format";
 
 export const HOME_TAB = "Home";
 export const NET_WORTH_TAB = "Net worth";
@@ -116,17 +116,27 @@ export function HomeView({ nw }: { nw: NetWorth }) {
   );
 }
 
-export function NetWorthView({ nw, investments }: { nw: NetWorth; investments: number }) {
+export function NetWorthView({ nw, investments, usdInr }: { nw: NetWorth; investments: number; usdInr: number }) {
   const assets = investments + nw.assets;
   const net = assets - nw.liabilities;
   const totalInterest = nw.loans.reduce((a, l) => a + l.interest_paid, 0);
+  const stats = [
+    { label: "Net worth", usd: net, cls: tone(net) },
+    { label: "Total assets", usd: assets, cls: "up" },
+    { label: "Total liabilities", usd: nw.liabilities, cls: "down" },
+    { label: "Interest paid to date", usd: totalInterest, cls: "down", sub: "all loans" },
+  ];
   return (
     <>
       <div className="grid cards">
-        <Stat label="Net worth" value={moneyBig(net)} cls={tone(net)} />
-        <Stat label="Total assets" value={moneyBig(assets)} cls="up" />
-        <Stat label="Total liabilities" value={moneyBig(nw.liabilities)} cls="down" />
-        <Stat label="Interest paid to date" value={moneyBig(totalInterest)} cls="down" sub="all loans" />
+        {stats.map((s) => (
+          <Stat key={s.label} label={s.label} value={moneyBig(s.usd)} cls={s.cls} sub={s.sub} />
+        ))}
+      </div>
+      <div className="grid cards">
+        {stats.map((s) => (
+          <Stat key={s.label} label={`${s.label} (INR)`} value={inrBig(s.usd * usdInr)} cls={s.cls} sub={[inrWords(s.usd * usdInr), s.sub].filter(Boolean).join(" · ")} />
+        ))}
       </div>
       <div className="grid two">
         <div className="card">
