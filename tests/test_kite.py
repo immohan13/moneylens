@@ -187,3 +187,13 @@ def test_portfolio_combines_several_accounts(connect, tmp_path, monkeypatch):
     assert (both["fewer"], {i["symbol"]: (i["status"], i["quantity"], i["avg_cost"]) for i in both["items"]}) == (0, {"INFY": ("same", 15, 1200), "TCS": ("same", 2, 3000)})
     conn.logout("CD5678", forget=True)
     assert [a["id"] for a in conn.status()["accounts"]] == ["AB1234"]
+
+
+def test_stock_bought_on_bse_uses_nse_symbol_when_dual_listed(monkeypatch):
+    monkeypatch.setattr(kite, "cache_get", lambda *a, **k: None)
+    monkeypatch.setattr(kite, "cache_put", lambda *a, **k: None)
+    monkeypatch.setattr(kite, "_bse_code", lambda isin: {"INEDUAL": "500001", "INEONLY": "500002", "INECLASH": "500003"}[isin])
+    closes = {"DUAL.NS": 101.0, "500001.BO": 100.0, "500002.BO": 50.0, "CLASH.NS": 900.0, "500003.BO": 50.0}
+    monkeypatch.setattr(kite, "_last_close", closes.get)
+    rows = [{"symbol": s, "exchange": "BSE", "isin": f"INE{s}", "quantity": 1.0, "avg_cost": 1.0, "today": 0.0} for s in ("DUAL", "ONLY", "CLASH")]
+    assert {(i["symbol"], i["exchange"]) for i in kite.plan(rows, [])} == {("DUAL", "NSE"), ("500002", "BSE"), ("500003", "BSE")}

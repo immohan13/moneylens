@@ -162,6 +162,29 @@ def _bse_isin(code: str) -> str | None:
     return isin
 
 
+def _last_close(ticker: str) -> float | None:
+    import yfinance as yf
+
+    try:
+        hist = yf.Ticker(ticker).history(period="1mo")
+        return float(hist["Close"].iloc[-1]) if len(hist) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _on_nse(symbol: str, code: str) -> bool:
+    """Whether a stock held via BSE also trades on NSE under the same symbol (prices must agree, so it's the same company)."""
+    cached = cache_get("nse_listed", code)
+    if cached:
+        return cached["nse"]
+    nse, bse_price = _last_close(f"{symbol}.NS"), _last_close(f"{code}.BO") or _last_close(f"{symbol}.BO")
+    if nse is None and bse_price is None:
+        return False  # lookup failed or not traded: don't remember
+    listed = bool(nse and bse_price and abs(nse / bse_price - 1) < 0.1)
+    cache_put("nse_listed", code, {"nse": listed})
+    return listed
+
+
 def merge_accounts(accounts: list[list[dict]]) -> list[dict]:
     """Add up the same stock across accounts, with a share-weighted average cost."""
     out: dict[str, dict] = {}
@@ -188,8 +211,13 @@ def plan(rows: list[dict], existing: list[dict]) -> list[dict]:
     for r in rows:
         sym, exch = re.sub(r"-(EQ|BE|BZ)$", "", r["symbol"]), r["exchange"]
         if sym not in india and r["isin"]:
-            # BSE-only stocks are stored by scrip code, which prices and filings need.
-            sym = by_isin.get(r["isin"]) or (_bse_code(r["isin"]) if exch == "BSE" else None) or sym
+            stored = by_isin.get(r["isin"])
+            code = _bse_code(r["isin"]) if exch == "BSE" and not stored else None
+            if code and _on_nse(sym, code):
+                exch = "NSE"  # one identity across portfolios, whichever exchange it was bought on
+            else:
+                # BSE-only stocks are stored by scrip code, which prices and filings need.
+                sym = stored or code or sym
         old = india.get(sym)
         if old:
             matched.add(sym)
