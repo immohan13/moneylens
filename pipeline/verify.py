@@ -127,6 +127,17 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
         if points:
             r.near(points[-1]["value"], s["value_usd"], f"{p} chart end", s["value_usd"] * 0.02)
 
+    # Contribution accounts: the balance chart ends at today's value and at what was paid in.
+    for p, points in (data.get("balance_history") or {}).items():
+        r.near(points[-1]["value"], sums[p]["value_usd"], f"{p} balance chart end", 1)
+        r.near(points[-1]["paid"], sums[p]["cost_usd"], f"{p} paid in", 1)
+
+    # Prices typed in by hand go out of date; a benchmark only keeps them close.
+    for k, h in expected.items():
+        if h.get("price") and not h.get("yf_symbol") and k[1] != "CASH":
+            when = h.get("price_date")
+            r.ok(when and (today - date.fromisoformat(when)).days <= 45, f"{k[0]}/{k[2]}: price {h['price']} was entered {'on ' + when if when else 'without a date'}; update it from your statement")
+
     # Annualized returns, solved here from the dated trades. A tab gets one only if every holding has dates.
     asof = datetime.fromisoformat(data["generated_at"]).astimezone().date()
     by_tab: dict[str, list] = defaultdict(list)

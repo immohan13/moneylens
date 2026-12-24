@@ -8,7 +8,7 @@ import { Donut, type Slice } from "@/components/Donut";
 import { Heatmap } from "@/components/Heatmap";
 import { Hero, StatRow } from "@/components/Hero";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ValueChart } from "@/components/ValueChart";
+import { BalanceChart, ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
 import { type Deposit, loadPortfolio, type Portfolio, type Row } from "@/lib/data";
 import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
@@ -183,7 +183,9 @@ export default function Home() {
         all={tab === "All"}
       />
 
-      {(data.value_history?.[tab]?.length ?? 0) > 3 && (
+      {data.balance_history?.[tab] ? (
+        <BalanceChart points={data.balance_history[tab]} title={`${tab} balance`} proxy={data.portfolio_returns?.[tab]?.change_1y_proxy ?? undefined} />
+      ) : (data.value_history?.[tab]?.length ?? 0) > 3 && (
         <ValueChart
           points={tab === "All" ? data.value_history![tab].map((p) => ({ ...p, value: p.value + deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0) })) : data.value_history![tab]}
           title={tab === "All" ? "Portfolio value" : `${tab} value`}

@@ -222,10 +222,10 @@ function HoldingForm({ portfolio, editing, onDone, onCancel }: { portfolio: stri
             {text("symbol", "Short code", { hint: "Your label, e.g. TDF-2050", upper: true })}
             {text("quantity", "Units", { numeric: true })}
             {text("cost_basis_usd", "Total cost basis (USD)", { numeric: true })}
-            {text("price", "Current unit price (USD)", { hint: "From your statement; update it occasionally", numeric: true })}
+            {text("price", "Current unit price (USD)", { hint: "From your latest statement. With a benchmark below, it then updates daily", numeric: true })}
             {text("prev_close", "Previous close", { hint: "Optional, for day change", numeric: true })}
             {text("contrib_start", "Contributions since", { hint: "YYYY-MM; enables XIRR for regular contributions", placeholder: "2024-06" })}
-            {text("proxy", "1Y benchmark", { hint: "Stand-in ticker for 1-year return, e.g. SPY", upper: true })}
+            {text("proxy", "Benchmark", { hint: "Public fund that moves like it, e.g. SPY; fills in daily prices", upper: true })}
           </>
         )}
         {kind === "cash" && (

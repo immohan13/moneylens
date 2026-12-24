@@ -150,6 +150,7 @@ export type Portfolio = {
   networth?: NetWorth | null;
   dividends?: Record<string, Dividends>;
   value_history?: Record<string, { date: string; value: number }[]>;
+  balance_history?: Record<string, { date: string; value: number; paid: number }[]>;
 };
 
 export type Snippet = { text: string; tags: string[]; score: number };

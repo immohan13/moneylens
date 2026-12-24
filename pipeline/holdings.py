@@ -33,7 +33,8 @@ class Holding:
     manual_prev_close: float | None = None
     news_query: str | None = None
     contrib_start: str | None = None  # YYYY-MM: cost spread as equal monthly contributions (401k-style)
-    proxy: str | None = None  # Yahoo ticker used only for 1Y return when the holding has no price history
+    manual_price_date: str | None = None  # day `manual_price` was read; later prices follow `proxy`
+    proxy: str | None = None  # Yahoo ticker that moves like a manually priced fund (price updates, history, 1Y return)
     lots_complete: bool = False  # transaction lots net to the held quantity
 
     @property
@@ -104,6 +105,7 @@ def load_holdings(path: Path) -> list[Holding]:
                     yf_override=(r.get("yf_symbol") or "").strip() or None,
                     manual_price=_num(r.get("price")),
                     manual_prev_close=_num(r.get("prev_close")),
+                    manual_price_date=(r.get("price_date") or "").strip() or None,
                     news_query=(r.get("news_query") or "").strip() or None,
                     first_buy=(r.get("first_buy") or "").strip() or None,
                     contrib_start=(r.get("contrib_start") or "").strip() or None,

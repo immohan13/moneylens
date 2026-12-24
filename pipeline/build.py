@@ -299,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
         "networth": networth.build(),
         "dividends": dividends.summarize(holdings, dividends.fetch_per_share(holdings), dividends.load_recorded(), flows, usd_inr, today),
         "value_history": history.value_history(holdings, quotes, prices.FX_HISTORY, {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}),
+        "balance_history": history.balance_history(holdings, quotes),
         "holdings": rows,
     }
     (OUT / "portfolio.json").write_text(json.dumps(portfolio, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

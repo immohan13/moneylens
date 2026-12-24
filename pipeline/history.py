@@ -7,7 +7,7 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
     """Per-portfolio weekly USD value series, plus "All".
 
     Uses current quantities (not past trades) so it shows how the current mix performed, not account history.
-    Manually priced funds follow their benchmark (`proxy`), scaled to end at today's value; without one they are held flat.
+    Holdings without price history (e.g. funds with neither a public price nor a benchmark) are held flat at today's value.
     """
     weeks = sorted({d for q in quotes.values() for d in (q.get("hist") or {})})
     if len(weeks) < 4:
@@ -22,12 +22,7 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
 
     out: dict[str, list[float]] = {}
     for h in holdings:
-        q = quotes.get(h.id) or {}
-        hist = q.get("hist") or {}
-        if not hist and q.get("proxy_hist") and h.quantity:
-            proxy = q["proxy_hist"]
-            scale = current_usd.get(h.key, 0.0) / h.quantity / proxy[max(proxy)]
-            hist = {d: p * scale for d, p in proxy.items()}
+        hist = (quotes.get(h.id) or {}).get("hist") or {}
         series, price = [], None
         fx_state = [next(iter(fx.values()), 92.0), 0]
         first = min(hist) if hist else None
@@ -44,3 +39,33 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
             for i, v in enumerate(series):
                 acc[i] += v
     return {k: [{"date": d, "value": round(v, 2)} for d, v in zip(weeks, vals)] for k, vals in out.items()}
+
+
+def balance_history(holdings: list[Holding], quotes: dict[str, dict]) -> dict[str, list[dict]]:
+    """Weekly balance and money paid in, for accounts of regular contributions (401k, 529).
+
+    Uses the units held on each date, so it matches a plan statement's balance chart. Only portfolios made up
+    entirely of funds with a full contribution record and a price history are included.
+    """
+    by_portfolio: dict[str, list[Holding]] = {}
+    for h in holdings:
+        by_portfolio.setdefault(h.portfolio, []).append(h)
+    out = {}
+    for name, hs in by_portfolio.items():
+        hists = [(quotes.get(h.id) or {}).get("hist") for h in hs]
+        if not all(h.asset_type == "fund" and h.lots_complete and hist and all(l.get("date") for l in h.lots) for h, hist in zip(hs, hists)):
+            continue
+        points = []
+        for d in sorted(set.intersection(*(set(hist) for hist in hists))):
+            value = paid = 0.0
+            for h, hist in zip(hs, hists):
+                for lot in h.lots:
+                    if lot["date"] <= d:
+                        sign = -1 if lot["type"] in ("SELL", "SOLD") else 1
+                        value += sign * float(lot["shares"]) * hist[d]
+                        paid += sign * float(lot["shares"]) * float(lot["price"])
+            if paid:
+                points.append({"date": d, "value": round(value, 2), "paid": round(paid, 2)})
+        if len(points) > 3:
+            out[name] = points
+    return out

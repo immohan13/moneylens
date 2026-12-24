@@ -177,7 +177,7 @@ def portfolio_reorder(order: list[str], root: Path = ROOT) -> None:
 
 # ---------- holdings ----------
 
-HOLDING_KEYS = ["symbol", "exchange", "name", "quantity", "avg_cost", "cost_basis_usd", "type", "yf_symbol", "price", "prev_close", "news_query", "first_buy", "contrib_start", "proxy"]
+HOLDING_KEYS = ["symbol", "exchange", "name", "quantity", "avg_cost", "cost_basis_usd", "type", "yf_symbol", "price", "prev_close", "price_date", "news_query", "first_buy", "contrib_start", "proxy"]
 
 
 def _num_or_blank(v, field: str, positive: bool = True) -> str:
@@ -189,7 +189,7 @@ def _num_or_blank(v, field: str, positive: bool = True) -> str:
         raise ManageError(f"{field} must be a number")
     if positive and x < 0:
         raise ManageError(f"{field} can't be negative")
-    return f"{x:g}"
+    return f"{x:.12g}"
 
 
 def _date_or_blank(v, field: str, fmt: str = "%Y-%m-%d") -> str:
@@ -233,7 +233,7 @@ def holding_upsert(portfolio: str, data: dict, original: dict | None = None, roo
         if value and not SYMBOL_RE.match(value):
             raise ManageError(f"{field}: invalid ticker")
     cols, holdings = _read_csv(p["holdings"], HOLDINGS_HEADER)
-    cols = list(dict.fromkeys(cols + ["first_buy"]))
+    cols = list(dict.fromkeys(cols + ["first_buy", "price_date"]))
     key = lambda h: (h["portfolio"], (h.get("exchange") or "US").upper(), h["symbol"].upper())  # noqa: E731
     target = (original["portfolio"], original["exchange"].upper(), original["symbol"].upper()) if original else (portfolio, exch, sym)
     new_key = (portfolio, exch, sym)
@@ -241,6 +241,11 @@ def holding_upsert(portfolio: str, data: dict, original: dict | None = None, roo
         raise ManageError(f"{sym} is already in {portfolio}; edit it instead")
     if new_key != target and any(key(h) == new_key for h in holdings):
         raise ManageError(f"{sym} is already in {portfolio}")
+    if exch == "FUND" and row["price"] and not row["yf_symbol"]:
+        # A newly entered price is as of today; an untouched one keeps its date.
+        old = next((h for h in holdings if key(h) == target), {})
+        same = _num_or_blank(old.get("price"), "Price") == row["price"]
+        row["price_date"] = (old.get("price_date") or "") if same else datetime.now().strftime("%Y-%m-%d")
     for i, h in enumerate(holdings):
         if key(h) == target:
             holdings[i] = {**h, **row}

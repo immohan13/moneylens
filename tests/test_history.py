@@ -1,4 +1,4 @@
-from pipeline.history import value_history
+from pipeline.history import balance_history, value_history
 from pipeline.holdings import Holding
 
 
@@ -19,13 +19,26 @@ def test_value_history_converts_inr_and_holds_unpriced_flat():
     assert h["All"][-1]["value"] == 116.0
 
 
-def test_manual_fund_follows_its_benchmark_and_ends_at_todays_value():
-    fund = Holding("Q", "FND", "FUND", "F", 2, None, 50.0)
-    quotes = {fund.id: {"proxy_hist": {"2026-01-02": 80.0, "2026-01-09": 90.0, "2026-01-16": 110.0, "2026-01-23": 100.0}}}
-    other = Holding("P", "AAA", "US", "A", 1, None, None)
-    quotes[other.id] = {"hist": dict.fromkeys(quotes[fund.id]["proxy_hist"], 1.0)}
-    h = value_history([fund, other], quotes, {}, {fund.key: 100.0})
-    assert [p["value"] for p in h["Q"]] == [80.0, 90.0, 110.0, 100.0]
+def test_balance_history_counts_only_units_bought_so_far():
+    lots = [{"date": "2026-01-01", "type": "BUY", "shares": 10, "price": 5.0}, {"date": "2026-01-14", "type": "BUY", "shares": 10, "price": 6.0}]
+    fund = Holding("Plan", "FND", "FUND", "F", 20, None, 110.0, asset_type="fund", lots=lots, lots_complete=True)
+    stock = Holding("P", "AAA", "US", "A", 1, None, None)
+    hist = {"2026-01-02": 5.0, "2026-01-09": 5.5, "2026-01-16": 6.0, "2026-01-23": 7.0}
+    out = balance_history([fund, stock], {fund.id: {"hist": hist}, stock.id: {"hist": hist}})
+    assert list(out) == ["Plan"]
+    assert [(p["value"], p["paid"]) for p in out["Plan"]] == [(50.0, 50.0), (55.0, 50.0), (120.0, 110.0), (140.0, 110.0)]
+
+
+def test_fund_price_follows_its_benchmark_after_the_day_it_was_read():
+    import pandas as pd
+
+    from pipeline.prices import track_proxy
+
+    proxy = pd.Series([100.0, 110.0, 120.0, 126.0], index=pd.to_datetime(["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05"]))
+    q = track_proxy(proxy, {"2026-03-02": 20.0}, 24.0, "2026-03-04")
+    assert (round(q["price"], 4), round(q["prev_close"], 4)) == (25.2, 24.0)  # +5% like the benchmark
+    assert round(q["spark"][0], 4) == 20.0  # and through the real price paid on Mar 2
+    assert round(track_proxy(proxy, {}, 24.0, None)["price"], 4) == 24.0  # undated prices are taken as current
 
 
 def test_single_close_still_gives_a_price():
