@@ -55,7 +55,7 @@ The first full run downloads every transcript and annual report (roughly 15 minu
 | `taste.yaml` | What you care about. Topics and keywords rank snippets; `profile` steers the AI. |
 | `personal.yaml` | Optional home, vehicles and loans for the Home and Net worth tabs (principal/interest paid to date via amortization). See `personal.example.yaml`. |
 
-Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `portfolios.json`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
+Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `portfolios.json`, `accounts.json`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
 
 ### Privacy guard
 

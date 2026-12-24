@@ -26,8 +26,9 @@ python -m pipeline.importer export.csv --portfolio "My Broker" --map symbol="Tic
 Good to know:
 
 - **Read-only.** The Kite server also has tools that place orders, GTTs and alerts. MoneyLens has a fixed list of read calls (`READ_ONLY` in `pipeline/kite.py`) and refuses anything else.
-- **Private.** Data goes from Zerodha to this computer. The login and fetched holdings are held in memory, never written to disk or sent to an AI model. You'll sign in again after a server restart or when Kite's session expires.
-- **Several accounts.** Click **Add another account** and sign in again (log out at kite.zerodha.com first if it reuses the same login). Ticked accounts are added together; if the total is lower than the portfolio, you must confirm that no account is missing before saving.
+- **Private.** Data goes from Zerodha to this computer and isn't sent to an AI model. Fetched holdings are saved in `accounts.json` (git-ignored, blocked by the pre-commit check). Your password is only ever typed on Kite's page, and the login token stays in memory and is never written to disk.
+- **Sign in once.** Saved holdings survive restarts. Sign in again only to pick up new trades.
+- **Several accounts.** Click **Sign in to Zerodha** again for each one (log out at kite.zerodha.com first if it reuses the same login). For a broker without a connection, such as Paytm Money, give it a name and choose its holdings file. Ticked accounts are added together; if the total is lower than the portfolio, you must confirm that no account is missing before saving.
 - **No trade dates.** Kite only exposes today's trades, so XIRR still needs a Console tradebook import.
 - **Costs.** When shares increase, the average price comes from Zerodha in INR and is converted at the current rate. When shares decrease, the existing USD cost is scaled down.
 - **Same-day trades.** Delivery buys made today are included. Same-day sells are only flagged, so sync again the next day.

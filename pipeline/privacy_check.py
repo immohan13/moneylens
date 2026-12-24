@@ -2,7 +2,7 @@
 
 Terms are read at check time from your own (git-ignored) data files, so this script never contains them:
 portfolio names, symbols, company names, yf symbols from holdings.csv / transactions.csv / portfolios.json,
-and text values from personal.yaml. Words that already appear in the committed *.example.* samples are skipped.
+account ids from accounts.json, and text values from personal.yaml. Words that already appear in the committed *.example.* samples are skipped.
 Anything shaped like a login token, API key, password or private key is blocked too, whatever its source.
 
   --staged   (default, used by the pre-commit hook) checks staged file paths and added lines
@@ -20,7 +20,7 @@ import sys
 from .config import ROOT
 
 PRIVATE_PATHS = re.compile(
-    r"(^|/)(holdings\.csv|transactions\.csv|personal\.yaml|taste\.yaml|portfolios\.json|\.env)$"
+    r"(^|/)(holdings\.csv|transactions\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
     r"|^web/public/data/|^web/out/|^\.cache/"
 )
 SECRETS = {
@@ -64,6 +64,14 @@ def private_terms(root=ROOT) -> set[str]:
             data = json.loads(p.read_text(encoding="utf-8"))
             for v in data if isinstance(data, list) else data.get("order", []):
                 add(v)
+        except ValueError:
+            pass
+    p = root / "accounts.json"
+    if p.exists():
+        try:
+            for account_id, a in json.loads(p.read_text(encoding="utf-8")).items():
+                if a.get("source") != "file":
+                    add(account_id)
         except ValueError:
             pass
     p = root / "personal.yaml"

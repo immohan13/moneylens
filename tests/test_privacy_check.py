@@ -11,9 +11,12 @@ def test_terms_come_from_private_files_and_skip_samples(tmp_path):
     (tmp_path / "personal.yaml").write_text("home:\n  address: 12 Elm Street\n  value: 500000\n", encoding="utf-8")
     (tmp_path / "holdings.example.csv").write_text("Brokerage,AAPL,US,Apple Inc,10,180\n", encoding="utf-8")
 
+    (tmp_path / "accounts.json").write_text('{"ZX9876": {"source": "zerodha"}, "Some Broker": {"source": "file"}}', encoding="utf-8")
+
     terms = privacy_check.private_terms(tmp_path)
 
-    assert {"Family Fund", "ZZQX", "Zebra Quartz Inc", "12 Elm Street"} <= terms
+    assert {"Family Fund", "ZZQX", "Zebra Quartz Inc", "12 Elm Street", "ZX9876"} <= terms
+    assert "Some Broker" not in terms
     assert "AAPL" not in terms and "Apple Inc" not in terms  # already public in the samples
 
 

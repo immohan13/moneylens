@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckCircle2, Link2, Loader2, LogOut, Plus, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CheckCircle2, FileUp, Link2, Loader2, LogIn, RefreshCw, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { toBase64 } from "@/lib/utils";
 
 type Item = {
   symbol: string;
@@ -15,13 +16,14 @@ type Item = {
   avg_cost: number | null;
   today: number;
 };
-type Status = { accounts: { id: string; name: string; holdings: number }[]; error: string };
+type Account = { id: string; source: "zerodha" | "file"; signed_in: boolean; synced: string; holdings: number };
+type Status = { accounts: Account[]; error: string };
 type Preview = { portfolio: string; accounts: string[]; items: Item[]; warnings: string[]; fewer: number };
 type Job = { state: string; message: string };
 
 const HEADERS = { "Content-Type": "application/json", "X-MoneyLens": "1" };
 const TONE = { new: "teal", changed: "indigo", missing: "amber", same: "slate" } as const;
-const LABEL = { new: "New", changed: "Changed", missing: "Not in Zerodha", same: "No change" };
+const LABEL = { new: "New", changed: "Changed", missing: "Not in accounts", same: "No change" };
 const primary =
   "inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-indigo-500/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60";
 const secondary = "inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium transition hover:bg-chip disabled:opacity-60";
@@ -50,6 +52,8 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
   const [portfolio, setPortfolio] = useState("");
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [complete, setComplete] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [remove, setRemove] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -89,10 +93,19 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
   };
 
   const connect = () => run(async () => window.location.assign((await post("login")).url));
-  const disconnect = (account: string) =>
+  const forget = (account: string) =>
     run(async () => {
-      setStatus(await post("logout", { account }));
+      if (!window.confirm(`Delete the saved holdings for ${account} from this computer? Your portfolios won't change.`)) return;
+      setStatus(await post("logout", { account, forget: true }));
       setPreview(null);
+    });
+  const addFile = (f: File | undefined) =>
+    run(async () => {
+      if (!f) return;
+      if (f.size > 15 * 1024 * 1024) throw new Error("File too large (15 MB max)");
+      setStatus(await post("file", { account: fileName.trim(), filename: f.name, data: await toBase64(f) }));
+      setPreview(null);
+      setFileName("");
     });
   const pickPortfolio = (name: string) => {
     setPortfolio(name);
@@ -138,11 +151,11 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
     <section className="card">
       <div className="topbar">
         <h2 className="flex items-center gap-2" style={{ margin: 0 }}>
-          <Link2 size={18} className="text-accent" /> Connect Zerodha
+          <Link2 size={18} className="text-accent" /> Broker accounts
         </h2>
         {accounts.length > 0 && (
           <button className={secondary} onClick={connect} disabled={busy}>
-            <Plus size={14} /> Add another account
+            <LogIn size={14} /> Sign in to Zerodha
           </button>
         )}
       </div>
@@ -193,23 +206,52 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
                         setPreview(null);
                       }}
                     />
-                    <span className="font-semibold">{a.id}</span> {a.name} <span className="text-muted">· {a.holdings} holdings</span>
+                    <span>
+                      <span className="font-semibold">{a.id}</span> <span className="text-muted">· {a.holdings} holdings</span>
+                      <span className="block text-xs text-muted">{a.signed_in ? "Signed in, updates when you compare" : `Saved ${a.synced.replace("T", " ")}`}</span>
+                    </span>
                   </label>
-                  <button className="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-chip" onClick={() => disconnect(a.id)} disabled={busy} aria-label={`Disconnect ${a.id}`} title="Disconnect">
-                    <LogOut size={14} />
+                  <button className="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-chip" onClick={() => forget(a.id)} disabled={busy} aria-label={`Delete saved holdings for ${a.id}`} title="Delete saved holdings">
+                    <Trash2 size={14} />
                   </button>
                 </div>
               ))}
             </div>
           </fieldset>
-          <p className="small muted mt-2">If Zerodha signs you straight into the same account, log out at kite.zerodha.com first, then add the next one.</p>
+          <p className="small muted mt-2">
+            Sign in to Zerodha again to add another account or to pick up new trades in a saved one. If it reuses the last login, log out at kite.zerodha.com first.
+          </p>
         </>
+      )}
+
+      {status && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
+          <label className="flex flex-wrap items-center gap-2 text-muted">
+            Other broker? Add its holdings file as an account:
+            <input className="search" style={{ minWidth: 150 }} placeholder="Name, e.g. Paytm Money" value={fileName} onChange={(e) => setFileName(e.target.value)} />
+          </label>
+          <button className={secondary} onClick={() => fileRef.current?.click()} disabled={busy || !fileName.trim()}>
+            <FileUp size={14} /> Choose file
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,.xlsx,.xlsm,.json"
+            className="hidden"
+            aria-label="Holdings file"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              addFile(f);
+            }}
+          />
+        </div>
       )}
 
       {preview && (
         <div className="mt-4">
           <p className="mb-2 text-sm">
-            <b>{count("new")}</b> new · <b>{count("changed")}</b> changed · <b>{count("missing")}</b> not in Zerodha · <b>{count("same")}</b> unchanged
+            <b>{count("new")}</b> new · <b>{count("changed")}</b> changed · <b>{count("missing")}</b> not in these accounts · <b>{count("same")}</b> unchanged
           </p>
           {preview.warnings.length > 0 && (
             <ul className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
@@ -226,7 +268,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
                     <th className="left">Stock</th>
                     <th className="left">Status</th>
                     <th>Shares now</th>
-                    <th>In Zerodha</th>
+                    <th>In accounts</th>
                     <th>Avg cost (₹)</th>
                     <th>Remove</th>
                   </tr>
@@ -294,7 +336,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
 
       <p className="mt-3 flex gap-2 text-xs text-muted">
         <ShieldCheck size={16} className="shrink-0 text-up" />
-        Uses Zerodha&apos;s official Kite MCP server. MoneyLens only calls its read tools and never places orders. Your login is kept in memory on this computer and ends when the server stops.
+        Uses Zerodha&apos;s official Kite MCP server, read-only: MoneyLens never places orders. Holdings are saved on this computer only (accounts.json, never committed). Your password and login token are never saved.
       </p>
     </section>
   );

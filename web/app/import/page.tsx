@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { ZerodhaSync } from "@/components/ZerodhaSync";
 import { loadPortfolio } from "@/lib/data";
-import { cn } from "@/lib/utils";
+import { cn, toBase64 } from "@/lib/utils";
 
 type Preview = {
   portal: string;
@@ -29,13 +29,6 @@ const FIELD_LABEL: Record<string, string> = {
   cost_total: "Total cost", currency: "Currency", date: "Date", side: "Buy / sell", price: "Price", amount: "Amount",
 };
 const SOURCES = ["Zerodha", "Groww", "Google Finance", "Fidelity", "Schwab", "Robinhood", "Interactive Brokers", "Any CSV / JSON"];
-
-async function toBase64(file: File) {
-  const buf = new Uint8Array(await file.arrayBuffer());
-  let s = "";
-  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-  return btoa(s);
-}
 
 const fmt = (v: unknown) => (v == null || v === "" ? "—" : typeof v === "number" ? v.toLocaleString("en-US", { maximumFractionDigits: 4 }) : String(v));
 

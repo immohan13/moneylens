@@ -17,3 +17,5 @@ web/next-env.d.ts
 personal.yaml
 taste.yaml
 portfolios.json
+accounts.json
+accounts.json.tmp

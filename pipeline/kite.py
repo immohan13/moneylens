@@ -1,8 +1,9 @@
 """Read-only Zerodha sync through the official Kite MCP server (https://mcp.kite.trade).
 
-The user signs in on Kite's own page (OAuth + PKCE); this app never sees the password. The access token and the
-fetched holdings live in memory only, so restarting the server disconnects. Several accounts can be connected, and a
-portfolio can be compared with any combination of them. The Kite server also offers tools that
+The user signs in on Kite's own page (OAuth + PKCE); this app never sees the password. The access token lives in memory
+only and is never written anywhere. Fetched holdings are saved to accounts.json (git-ignored), so an account needs a new
+sign-in only to pick up new trades. Accounts at other brokers can be added from a holdings file, and a portfolio can be
+compared with any combination of accounts. The Kite server also offers tools that
 can place orders, GTTs and alerts; READ_ONLY lists the only calls this client will ever send.
 """
 
@@ -14,11 +15,12 @@ import secrets
 import threading
 import time
 import urllib.parse
+from datetime import datetime
 from pathlib import Path
 
 import requests
 
-from . import bse, manage
+from . import bse, importer, manage
 from .config import ROOT, cache_get, cache_put
 
 BASE = "https://mcp.kite.trade"
@@ -58,10 +60,14 @@ class McpClient:
         self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def _post(self, body: dict) -> requests.Response:
-        try:
-            r = self.http.post(MCP_URL, json=body, timeout=TIMEOUT, allow_redirects=False)
-        except requests.RequestException as e:
-            raise KiteError(f"Couldn't reach Zerodha ({type(e).__name__})") from None
+        for attempt in (1, 2):
+            try:
+                r = self.http.post(MCP_URL, json=body, timeout=TIMEOUT, allow_redirects=False)
+                break
+            except requests.RequestException as e:
+                # An idle keep-alive connection may have been dropped. Every call is read-only, so repeating it is safe.
+                if attempt == 2 or not isinstance(e, requests.ConnectionError):
+                    raise KiteError(f"Couldn't reach Zerodha ({type(e).__name__})") from None
         if r.status_code == 401:
             raise KiteError("Zerodha login expired; connect again")
         if r.status_code >= 300:
@@ -239,32 +245,68 @@ def apply(portfolio: str, items: list[dict], remove: set[str], root: Path = ROOT
     return touched
 
 
-# ---------- login + sessions (in memory) ----------
+# ---------- accounts ----------
 
 class Account:
-    def __init__(self, client: McpClient):
-        self.client = client
-        profile = client.call("portfolio", "profile")
-        self.id = str(profile.get("user_id") or "")
-        self.name = profile.get("user_shortname") or profile.get("user_name") or ""
-        if not self.id:
-            raise KiteError("Zerodha didn't say which account this is; connect again")
-        self.refresh()
+    """Holdings of one brokerage account. `client` is set only while signed in to Zerodha."""
+
+    def __init__(self, id: str, source: str = "zerodha", rows=(), warnings=(), synced: str = "", client: McpClient | None = None):
+        self.id, self.source, self.rows, self.warnings, self.synced, self.client = id, source, list(rows), list(warnings), synced, client
 
     def refresh(self) -> None:
         self.rows, self.warnings = combine(self.client.call_all("portfolio", "holdings"), self.client.call_all("portfolio", "positions"))
+        self.synced = datetime.now().isoformat(timespec="minutes")
+
+
+def file_rows(result: importer.ImportResult) -> tuple[list[dict], list[str]]:
+    """Rows for an account whose broker only offers a holdings file."""
+    if result.kind != "holdings":
+        raise KiteError("This is a trade history file; an account needs a holdings file")
+    if result.needs_mapping or not result.records:
+        raise KiteError("Couldn't find the symbol/ISIN and quantity columns in this file")
+    rows, warnings = [], []
+    for rec in result.records:
+        r = importer._resolve_in(rec, result.portal, warnings)
+        if r:
+            rows.append({"symbol": r[0], "exchange": r[1], "isin": rec["isin"], "quantity": rec["quantity"], "avg_cost": rec["avg_cost"] or 0.0, "today": 0.0})
+    return rows, warnings
 
 
 class Connection:
-    def __init__(self) -> None:
+    """Accounts by id. Holdings are saved to `store` (git-ignored) so they survive restarts; tokens never are."""
+
+    def __init__(self, store: Path) -> None:
         self.lock = threading.Lock()
+        self.store = store
         self.pending: dict | None = None
-        self.accounts: dict[str, Account] = {}
         self.plans: dict[str, list[dict]] = {}
         self.error = ""
+        try:
+            saved = json.loads(store.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = {}
+        self.accounts = {k: Account(k, v["source"], v["rows"], v["warnings"], v["synced"]) for k, v in saved.items()}
+
+    def _save(self) -> None:
+        data = {a.id: {"source": a.source, "synced": a.synced, "warnings": a.warnings, "rows": a.rows} for a in self.accounts.values()}
+        tmp = self.store.with_name(self.store.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        tmp.replace(self.store)
 
     def status(self) -> dict:
-        return {"accounts": [{"id": a.id, "name": a.name, "holdings": len(a.rows)} for a in list(self.accounts.values())], "error": self.error}
+        accounts = [{"id": a.id, "source": a.source, "signed_in": a.client is not None, "synced": a.synced, "holdings": len(a.rows)} for a in list(self.accounts.values())]
+        return {"accounts": accounts, "error": self.error}
+
+    def add_file(self, name: str, result: importer.ImportResult) -> None:
+        if not importer.VALID_PORTFOLIO.match(name):
+            raise KiteError("Account name: letters, numbers, spaces and .&()'- only (max 40)")
+        rows, warnings = file_rows(result)
+        with self.lock:
+            if name in self.accounts and self.accounts[name].source != "file":
+                raise KiteError(f"{name} is a Zerodha account; pick another name")
+            self.accounts[name] = Account(name, "file", rows, warnings, datetime.now().isoformat(timespec="minutes"))
+            self.plans = {}
+            self._save()
 
     def start(self, port: int) -> str:
         """Register this app and return the Zerodha sign-in URL."""
@@ -304,9 +346,15 @@ class Connection:
                     token = r.json()["access_token"]
                 except (requests.RequestException, KeyError, ValueError) as e:
                     raise KiteError(f"Zerodha login failed ({type(e).__name__})") from None
-                account = Account(McpClient(token))
-                self.accounts[account.id] = account
+                client = McpClient(token)
+                user = str(client.call("portfolio", "profile").get("user_id") or "")
+                if not user:
+                    raise KiteError("Zerodha didn't say which account this is; connect again")
+                account = Account(user, client=client)
+                account.refresh()
+                self.accounts[user] = account
                 self.plans = {}
+                self._save()
             except KiteError as e:
                 self.error = str(e)
                 raise
@@ -315,15 +363,18 @@ class Connection:
         with self.lock:
             chosen = [self.accounts[i] for i in dict.fromkeys(ids) if i in self.accounts]
             if not chosen:
-                raise KiteError("Connect and select at least one Zerodha account")
+                raise KiteError("Select at least one account")
+            warnings = []
             for acc in chosen:
-                try:
-                    acc.refresh()
-                except KiteError as e:
-                    if "expired" in str(e):
-                        del self.accounts[acc.id]
-                    raise KiteError(f"{acc.id}: {e}") from None
-            warnings = [f"{a.id}: {w}" for a in chosen for w in a.warnings]
+                if acc.client:
+                    try:
+                        acc.refresh()
+                    except KiteError as e:
+                        if "expired" in str(e):
+                            acc.client = None
+                        warnings.append(f"{acc.id}: {e}. Using the holdings saved {acc.synced.replace('T', ' ')}")
+                warnings += [f"{acc.id}: {w}" for w in acc.warnings]
+            self._save()
             _, holdings = manage._read_csv(manage._paths(root)["holdings"], manage.HOLDINGS_HEADER)
             items = plan(merge_accounts([a.rows for a in chosen]), [h for h in holdings if h["portfolio"] == portfolio])
             fewer = sum(i["status"] == "missing" or (i["status"] == "changed" and i["quantity"] < i["old_quantity"]) for i in items)
@@ -338,15 +389,22 @@ class Connection:
                 raise KiteError("Preview this portfolio first")
             return apply(portfolio, items, remove, root)
 
-    def logout(self, account_id: str) -> None:
+    def logout(self, account_id: str, forget: bool = False) -> None:
+        """End the Zerodha session. The saved holdings stay unless `forget`."""
         with self.lock:
-            acc = self.accounts.pop(account_id, None)
+            acc = self.accounts.get(account_id)
             self.plans, self.error = {}, ""
-            if acc:
+            if not acc:
+                return
+            client, acc.client = acc.client, None
+            if forget:
+                del self.accounts[account_id]
+                self._save()
+            if client:
                 try:
-                    acc.client.call("session", "logout")
+                    client.call("session", "logout")
                 except KiteError:
                     pass
 
 
-CONNECTION = Connection()
+CONNECTION = Connection(ROOT / "accounts.json")

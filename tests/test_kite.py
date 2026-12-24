@@ -65,7 +65,7 @@ def connect(monkeypatch, tmp_path):
     def go(fake, conn=None):
         monkeypatch.setattr(kite.requests, "post", fake.post)
         monkeypatch.setattr(kite.requests.Session, "post", lambda self, url, **kw: fake.post(url, **kw))
-        conn = conn or kite.Connection()
+        conn = conn or kite.Connection(tmp_path / "accounts.json")
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(conn.start(4321)).query))
         conn.finish({"state": q["state"], "code": "abc"})
         return conn, q
@@ -76,7 +76,8 @@ def connect(monkeypatch, tmp_path):
 def test_login_uses_pkce_and_single_use_state(connect):
     fake = FakeKite([h("INFY", 10, 1500), h("TCS", 2, 3000), h("WIPRO", 5, 300)])
     conn, q = connect(fake)
-    assert conn.status() == {"accounts": [{"id": "AB1234", "name": "Test", "holdings": 3}], "error": ""}  # 3 rows = 2 pages
+    [acc] = conn.status()["accounts"]
+    assert (acc["id"], acc["signed_in"], acc["holdings"]) == ("AB1234", True, 3)  # 3 rows = 2 pages
     digest = hashlib.sha256(fake.token_form["code_verifier"].encode()).digest()
     assert q["code_challenge"] == base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
     assert q["redirect_uri"] == fake.token_form["redirect_uri"] == "http://127.0.0.1:4321/callback/kite"
@@ -141,13 +142,36 @@ def test_preview_then_commit(connect, tmp_path, monkeypatch):
         conn.commit("P", set(), root=tmp_path)  # each preview is applied at most once
 
 
-def test_expired_login_disconnects(connect, tmp_path):
+def test_saved_holdings_survive_restart_and_expiry_without_the_token(connect, tmp_path):
     fake = FakeKite([h("INFY", 1, 1)])
     conn, _ = connect(fake)
+    saved = (tmp_path / "accounts.json").read_text(encoding="utf-8")
+    assert "INFY" in saved and "tok" not in saved and "example.com" not in saved
+
     fake.expired = True
-    with pytest.raises(kite.KiteError, match="expired"):
-        conn.preview("P", ["AB1234"], root=tmp_path)
-    assert conn.status()["accounts"] == []
+    p = conn.preview("P", ["AB1234"], root=tmp_path)
+    assert [i["symbol"] for i in p["items"]] == ["INFY"] and "expired" in p["warnings"][0]
+
+    again = kite.Connection(tmp_path / "accounts.json")
+    assert not again.status()["accounts"][0]["signed_in"]
+    assert [i["symbol"] for i in again.preview("P", ["AB1234"], root=tmp_path)["items"]] == ["INFY"]
+    again.logout("AB1234")
+    assert again.status()["accounts"]  # signing out keeps the data
+    again.logout("AB1234", forget=True)
+    assert json.loads((tmp_path / "accounts.json").read_text(encoding="utf-8")) == {}
+
+
+def test_account_from_holdings_file(connect, tmp_path):
+    conn, _ = connect(FakeKite([h("INFY", 10, 1000)]))
+    csv_file = b"Symbol,ISIN,Quantity,Average Price\nINFY,INEINFY,5,1600\nTCS,INETCS,2,3000\n"
+    conn.add_file("Other broker", kite.importer.parse_file(csv_file, "x.csv"))
+    items = conn.preview("P", ["AB1234", "Other broker"], root=tmp_path)["items"]
+    assert {i["symbol"]: (i["quantity"], i["avg_cost"]) for i in items} == {"INFY": (15, 1200), "TCS": (2, 3000)}
+    with pytest.raises(kite.KiteError):
+        conn.add_file("AB1234", kite.importer.parse_file(csv_file, "x.csv"))
+    trades = b"symbol,isin,trade_date,exchange,segment,trade_type,quantity,price\nINFY,INEINFY,2026-01-02,NSE,EQ,buy,5,1600\n"
+    with pytest.raises(kite.KiteError, match="trade history"):
+        conn.add_file("Trades", kite.importer.parse_file(trades, "t.csv"))
 
 
 def test_portfolio_combines_several_accounts(connect, tmp_path, monkeypatch):
@@ -161,5 +185,5 @@ def test_portfolio_combines_several_accounts(connect, tmp_path, monkeypatch):
     connect(second, conn)
     both = conn.preview("P", ["AB1234", "CD5678"], root=tmp_path)
     assert (both["fewer"], {i["symbol"]: (i["status"], i["quantity"], i["avg_cost"]) for i in both["items"]}) == (0, {"INFY": ("same", 15, 1200), "TCS": ("same", 2, 3000)})
-    conn.logout("CD5678")
+    conn.logout("CD5678", forget=True)
     assert [a["id"] for a in conn.status()["accounts"]] == ["AB1234"]

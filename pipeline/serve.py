@@ -9,10 +9,11 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
   POST /api/refresh                                                                    -> rebuild dashboard data
   GET  /api/status                                                                     -> refresh progress
   POST /api/kite/login      {}                                                         -> Zerodha sign-in URL
-  GET  /api/kite/status                                                                -> connected accounts
+  GET  /api/kite/status                                                                -> saved accounts
   POST /api/kite/preview    {portfolio, accounts: [id]}                                -> accounts' combined holdings vs portfolio
   POST /api/kite/commit     {portfolio, remove: [symbol]}                              -> save the previewed changes, start refresh
-  POST /api/kite/logout     {account}                                                  -> end that account's Zerodha session
+  POST /api/kite/file       {account, filename, data(base64)}                          -> add an account from a holdings file
+  POST /api/kite/logout     {account, forget?}                                         -> end the session; forget also deletes saved holdings
   GET  /callback/kite                                                                  -> Zerodha sign-in redirect (checked by OAuth state)
 """
 
@@ -125,7 +126,14 @@ class Handler(SimpleHTTPRequestHandler):
             if action == "login":
                 return self._json(200, {"url": kite.CONNECTION.start(self.server.server_address[1])})
             if action == "logout":
-                kite.CONNECTION.logout(str(payload.get("account") or ""))
+                kite.CONNECTION.logout(str(payload.get("account") or ""), payload.get("forget") is True)
+                return self._json(200, kite.CONNECTION.status())
+            if action == "file":
+                try:
+                    result = importer.parse_file(importer.decode_upload(payload), str(payload.get("filename") or "upload.csv"))
+                except Exception as e:  # noqa: BLE001
+                    return self._json(400, {"error": f"Couldn't read file: {e}"})
+                kite.CONNECTION.add_file(str(payload.get("account") or "").strip(), result)
                 return self._json(200, kite.CONNECTION.status())
             if action not in ("preview", "commit"):
                 return self._json(404, {"error": "not found"})
