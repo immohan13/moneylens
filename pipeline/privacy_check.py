@@ -21,7 +21,7 @@ from .config import ROOT
 
 PRIVATE_PATHS = re.compile(
     r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
-    r"|^web/public/data/|^web/out/|^\.cache/"
+    r"|^web/public/data/|^web/out(-demo)?/|^\.cache/"
 )
 SECRETS = {
     "login token (JWT)": r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}",

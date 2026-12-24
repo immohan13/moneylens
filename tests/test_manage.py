@@ -8,8 +8,7 @@ from pipeline.manage import ManageError
 
 
 @pytest.fixture
-def root(tmp_path, monkeypatch):
-    monkeypatch.setattr(manage, "CACHE", tmp_path / ".cache")
+def root(tmp_path):
     return tmp_path
 
 

@@ -135,7 +135,6 @@ def test_isin_only_rows_resolve_via_bse(monkeypatch):
 
 
 def test_commit_replaces_only_that_portfolio(tmp_path, monkeypatch):
-    monkeypatch.setattr(importer, "CACHE", tmp_path / ".cache")
     (tmp_path / "holdings.csv").write_text("portfolio,symbol,exchange,name,quantity,avg_cost\nKeep,AAA,US,A,1,10\nBrokerage,OLD,US,Old,1,10\n", encoding="utf-8")
     out = commit([{"portfolio": "Brokerage", "symbol": "NEW", "exchange": "US", "name": "New", "quantity": "2", "avg_cost": "5"}], [], "Brokerage", root=tmp_path)
     rows = list(csv.DictReader(open(tmp_path / "holdings.csv", encoding="utf-8")))

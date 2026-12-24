@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 from . import bse, dividends, extract, history, networth, prices, returns, sec
-from .config import HOLDINGS_FILE, OUT, ROOT, TRANSACTIONS_FILE
+from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE
 from .holdings import Holding, load_all
 from .insights import LLM, company_insight, portfolio_digest
 from .news import fetch_news
@@ -139,7 +139,7 @@ def process(h: Holding, q: dict | None, metrics: dict, taste: dict, llm: LLM, wi
 def _tab_order(names: list[str]) -> list[str]:
     """Saved order from portfolios.json (Manage page), then first appearance in holdings.csv."""
     present = list(dict.fromkeys(names))
-    saved_path = ROOT / "portfolios.json"
+    saved_path = HOME / "portfolios.json"
     saved = json.loads(saved_path.read_text(encoding="utf-8")) if saved_path.exists() else []
     return [n for n in saved if n in present] + [n for n in present if n not in saved]
 

@@ -176,6 +176,8 @@ export type Company = Omit<Row, "key" | "portfolio" | "last_trade" | "cost_sourc
 };
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+/** Local API address for this copy of the app; the demo has its own under /demo/api. */
+export const apiUrl = (path: string) => `${base}/api/${path}`;
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${base}/data/${path}`, { cache: "no-store" });

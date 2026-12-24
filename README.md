@@ -28,6 +28,7 @@ cd web; npm ci; cd ..          # one-time web dependencies
 copy .env.example .env         # optional: AI provider, SEC_USER_AGENT
 .\run.ps1                      # full refresh + build, then serves http://localhost:3000
 .\run.ps1 -ServeOnly           # just serve the last build
+.\run.ps1 -Demo                # also build a sample-data demo at /demo, to show the app without showing your data
 .\run.ps1 -Quick               # prices + news only (seconds instead of minutes)
 .\run.ps1 -Only AAPL,INFY
 ```

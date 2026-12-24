@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import bse, returns
-from .config import ROOT, cache_get, cache_put
+from .config import HOME, cache_get, cache_put
 from .holdings import Holding
 
 log = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ PAY_DAYS = 30  # typical gap between ex-date and payment
 YEAR = timedelta(days=365)
 
 
-def load_recorded(path: Path = ROOT / "dividends.csv") -> list[dict]:
+def load_recorded(path: Path = HOME / "dividends.csv") -> list[dict]:
     """Rows of dividends.csv: Portfolio, Symbol, Date, Amount (USD), Withheld (USD: tax and ADR fees)."""
     if not path.exists():
         return []

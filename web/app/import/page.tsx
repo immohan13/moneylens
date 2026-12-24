@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { ZerodhaSync } from "@/components/ZerodhaSync";
-import { loadPortfolio } from "@/lib/data";
+import { apiUrl, loadPortfolio } from "@/lib/data";
 import { cn, toBase64 } from "@/lib/utils";
 
 type Preview = {
@@ -48,7 +48,7 @@ export default function ImportPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch("/api/ping", { headers: API_HEADERS }).then((r) => setApiOk(r.ok)).catch(() => setApiOk(false));
+    fetch(apiUrl("ping"), { headers: API_HEADERS }).then((r) => setApiOk(r.ok)).catch(() => setApiOk(false));
     loadPortfolio().then((p) => setExisting(p.portfolios)).catch(() => {});
   }, []);
 
@@ -57,7 +57,7 @@ export default function ImportPage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await fetch("/api/import/preview", {
+      const r = await fetch(apiUrl("import/preview"), {
         method: "POST",
         headers: API_HEADERS,
         body: JSON.stringify({ filename: file.name, data: file.data, portal, kind: kind || undefined, mapping }),
@@ -92,7 +92,7 @@ export default function ImportPage() {
     setBusy(true);
     setError(null);
     try {
-      const r = await fetch("/api/import/commit", {
+      const r = await fetch(apiUrl("import/commit"), {
         method: "POST",
         headers: API_HEADERS,
         body: JSON.stringify({ filename: file.name, data: file.data, portal, kind: kind || undefined, mapping, portfolio: portfolio.trim() }),
@@ -111,7 +111,7 @@ export default function ImportPage() {
   useEffect(() => {
     if (job?.state !== "running") return;
     const t = setInterval(async () => {
-      const r = await fetch("/api/import/status", { headers: API_HEADERS }).then((x) => x.json()).catch(() => null);
+      const r = await fetch(apiUrl("import/status"), { headers: API_HEADERS }).then((x) => x.json()).catch(() => null);
       if (r && r.state !== "running") setJob(r);
     }, 2000);
     return () => clearInterval(t);

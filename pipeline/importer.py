@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
-from .config import CACHE, ROOT
+from .config import ROOT
 
 HOLDING_FIELDS = ["symbol", "isin", "name", "exchange", "quantity", "avg_cost", "cost_total", "currency"]
 TXN_FIELDS = ["date", "side", "symbol", "isin", "name", "exchange", "quantity", "price", "amount", "currency"]
@@ -463,7 +463,7 @@ def _replace_portfolio(path: Path, header: list[str], key: str, portfolio: str, 
 def commit(holdings: list[dict], txns: list[dict], portfolio: str, root: Path = ROOT) -> dict:
     """Write rows into the user's own files (never the *.example files), replacing that portfolio's rows."""
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup = CACHE / "backups" / stamp
+    backup = root / ".cache" / "backups" / stamp
     written = {}
     for name, header, key, rows in (("holdings.csv", HOLDINGS_HEADER, "portfolio", holdings), ("transactions.csv", TXN_HEADER, "Portfolio", txns)):
         if not rows:

@@ -8,7 +8,10 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
-OUT = ROOT / "web" / "public" / "data"
+# Where the user's own files live. The demo (pipeline.demo) points both of these at its own folder of sample data.
+_DEMO_HOME = os.getenv("MONEYLENS_HOME")
+HOME = Path(_DEMO_HOME) if _DEMO_HOME else ROOT
+OUT = Path(os.environ["MONEYLENS_OUT"]) if os.getenv("MONEYLENS_OUT") else ROOT / "web" / "public" / "data"
 
 load_dotenv(ROOT / ".env")
 
@@ -18,11 +21,11 @@ def _personal_or_example(env: str, name: str, group: tuple[str, ...] = ()) -> Pa
 
     Files in `group` are treated as one data set: once you have any of them, samples aren't mixed in.
     """
-    if os.getenv(env):
+    if os.getenv(env) and not _DEMO_HOME:
         return Path(os.environ[env])
-    own = ROOT / name
+    own = HOME / name
     stem, dot, ext = name.rpartition(".")
-    if own.exists() or any((ROOT / g).exists() for g in group):
+    if own.exists() or any((HOME / g).exists() for g in group):
         return own
     return ROOT / f"{stem}.example{dot}{ext}"
 

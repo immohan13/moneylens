@@ -60,8 +60,6 @@ def h(sym, qty, avg, exchange="NSE", **kw):
 
 @pytest.fixture
 def connect(monkeypatch, tmp_path):
-    monkeypatch.setattr(manage, "CACHE", tmp_path / ".cache")
-
     def go(fake, conn=None):
         monkeypatch.setattr(kite.requests, "post", fake.post)
         monkeypatch.setattr(kite.requests.Session, "post", lambda self, url, **kw: fake.post(url, **kw))

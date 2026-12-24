@@ -6,7 +6,7 @@ import localFont from "next/font/local";
 const inter = localFont({ src: "./fonts/InterVariable.woff2", weight: "100 900", variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Money Lens",
+  title: process.env.NEXT_PUBLIC_DEMO ? "Money Lens demo" : "Money Lens",
   description: "Holdings with AI insights from earnings transcripts, annual reports and news",
 };
 
@@ -24,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: focusScript }} />
       </head>
       <body>
+        {process.env.NEXT_PUBLIC_DEMO && <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-semibold text-amber-900">Demo with sample data</div>}
         <main className="wrap">{children}</main>
       </body>
     </html>

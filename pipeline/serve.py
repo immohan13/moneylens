@@ -15,10 +15,12 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
   POST /api/kite/file       {account, filename, data(base64)}                          -> add an account from a holdings file
   POST /api/kite/logout     {account, forget?}                                         -> end the session; forget also deletes saved holdings
   GET  /callback/kite                                                                  -> Zerodha sign-in redirect (checked by OAuth state)
+
+/demo serves a separate copy with sample data (see pipeline.demo). The same API under /demo/api works on the demo's own
+files only; Zerodha sign-in is turned off there.
 """
 
 import argparse
-import functools
 import json
 import os
 import shutil
@@ -27,43 +29,60 @@ import sys
 import threading
 import time
 import urllib.parse
+from dataclasses import dataclass, field
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-from . import importer, kite, manage
+from . import demo, importer, kite, manage
 from .config import OUT, ROOT
 
 MAX_BODY = 22 * 1024 * 1024  # 15 MB file, base64-encoded
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"}
 
-JOB = {"state": "idle", "message": "", "started": None, "finished": None, "pending": []}
 JOB_LOCK = threading.Lock()
 
 
-def _start_refresh(symbols: list[str]) -> bool:
+@dataclass
+class Site:
+    """One copy of the app: its URL prefix, built pages, the files it edits and its generated data."""
+
+    prefix: str
+    web: Path
+    home: Path
+    out: Path
+    env: dict[str, str] | None = None
+    job: dict = field(default_factory=lambda: {"state": "idle", "message": "", "started": None, "finished": None, "pending": []})
+
+
+MAIN = Site("", ROOT / "web" / "out", ROOT, OUT)
+DEMO = Site(demo.BASE_PATH, demo.SITE, demo.HOME, demo.DATA, demo.env())
+
+
+def _start_refresh(site: Site, symbols: list[str]) -> bool:
     """Start a background rebuild unless one is running. Symbols get fresh filings/news; everything gets new prices."""
     with JOB_LOCK:
-        if JOB["state"] == "running":
+        if site.job["state"] == "running":
             return False
-        JOB.update(state="running", message=f"Refreshing dashboard ({len(symbols)} new/changed symbols)…", started=time.time(), finished=None, pending=[])
-    threading.Thread(target=_refresh, args=(symbols,), daemon=True).start()
+        site.job.update(state="running", message=f"Refreshing dashboard ({len(symbols)} new/changed symbols)…", started=time.time(), finished=None, pending=[])
+    threading.Thread(target=_refresh, args=(site, symbols), daemon=True).start()
     return True
 
 
-def _refresh(symbols: list[str]) -> None:
+def _refresh(site: Site, symbols: list[str]) -> None:
     """Rebuild data for the given symbols (prices for everything), then publish it to the served site."""
     # "--only" with no real symbol recomputes prices/metrics for all holdings and keeps existing research.
     cmd = [sys.executable, "-m", "pipeline.build", "--no-ai", "--only", *(symbols or ["__NONE__"])]
     try:
-        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
+        proc = subprocess.run(cmd, cwd=ROOT, env=site.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
         if proc.returncode != 0:
             raise RuntimeError((proc.stderr or proc.stdout)[-600:])
-        target = ROOT / "web" / "out" / "data"
+        target = site.web / "data"
         if target.exists():
             shutil.rmtree(target)
-        shutil.copytree(OUT, target)
-        JOB.update(state="done", message="Dashboard updated.", finished=time.time())
+        shutil.copytree(site.out, target)
+        site.job.update(state="done", message="Dashboard updated.", finished=time.time())
     except Exception as e:  # noqa: BLE001
-        JOB.update(state="error", message=str(e)[-600:], finished=time.time())
+        site.job.update(state="error", message=str(e)[-600:], finished=time.time())
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -89,7 +108,20 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         return True
 
+    @property
+    def site(self) -> Site:
+        path = self.path.partition("?")[0]
+        return DEMO if path == DEMO.prefix or path.startswith(DEMO.prefix + "/") else MAIN
+
+    @property
+    def route(self) -> str:
+        """Request path within the site, e.g. /demo/api/status -> /api/status."""
+        return self.path.removeprefix(self.site.prefix) or "/"
+
     def translate_path(self, path):
+        # self.path keeps its prefix, so directory redirects ("/demo/manage" -> "/demo/manage/") stay inside the demo.
+        self.directory = str(self.site.web)
+        path = path.removeprefix(self.site.prefix) or "/"
         # Next.js requests prefetch segments as "__next.a.b.txt" but the static export writes "__next.a/b.txt".
         fs = super().translate_path(path)
         head, _, name = fs.replace("\\", "/").rpartition("/")
@@ -141,31 +173,31 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(400, {"error": "Portfolio name: letters, numbers, spaces and .&()'- only (max 40)"})
             if action == "preview":
                 return self._json(200, kite.CONNECTION.preview(portfolio, [str(a) for a in payload.get("accounts") or []]))
-            if JOB["state"] == "running":
+            if MAIN.job["state"] == "running":
                 return self._json(409, {"error": "A refresh is already running; try again when it finishes"})
             with manage.LOCK:
                 symbols = kite.CONNECTION.commit(portfolio, {str(s) for s in payload.get("remove") or []})
         except (kite.KiteError, manage.ManageError) as e:
             return self._json(400, {"error": str(e)})
         if symbols:
-            _start_refresh(symbols)
+            _start_refresh(MAIN, symbols)
         return self._json(200, {"updated": len(symbols)})
 
     def do_GET(self):  # noqa: N802
         if self.path.partition("?")[0] == "/callback/kite":
             return self._kite_callback()
-        if self.path.startswith("/api/"):
+        if self.route.startswith("/api/"):
             if not self._api_allowed():
                 return
-            path, _, query = self.path.partition("?")
+            path, _, query = self.route.partition("?")
             if path == "/api/import/status" or path == "/api/status":
-                return self._json(200, JOB)
+                return self._json(200, self.site.job)
             if path == "/api/kite/status":
-                return self._json(200, kite.CONNECTION.status())
+                return self._json(200, kite.CONNECTION.status() if self.site is MAIN else {"accounts": [], "error": ""})
             if path == "/api/ping":
                 return self._json(200, {"ok": True})
             if path == "/api/manage/state":
-                return self._json(200, manage.state())
+                return self._json(200, manage.state(self.site.home))
             if path == "/api/manage/search":
                 q = urllib.parse.parse_qs(query).get("q", [""])[0]
                 return self._json(200, {"results": manage.search(q)})
@@ -191,7 +223,8 @@ class Handler(SimpleHTTPRequestHandler):
         return body
 
     def do_POST(self):  # noqa: N802
-        if not self.path.startswith("/api/"):
+        site, route = self.site, self.route
+        if not route.startswith("/api/"):
             return self._json(404, {"error": "not found"})
         if not self._api_allowed():
             return
@@ -199,26 +232,28 @@ class Handler(SimpleHTTPRequestHandler):
         if payload is None:
             return
 
-        if self.path.startswith("/api/kite/"):
+        if route.startswith("/api/kite/"):
+            if site is not MAIN:
+                return self._json(400, {"error": "Broker accounts are turned off in the demo"})
             return self._kite_post(payload)
 
-        if self.path == "/api/manage":
+        if route == "/api/manage":
             try:
-                manage.apply(str(payload.get("action") or ""), payload)
+                manage.apply(str(payload.get("action") or ""), payload, site.home)
             except manage.ManageError as e:
                 return self._json(400, {"error": str(e)})
             sym = (payload.get("holding") or payload.get("txn") or {}).get("symbol")
             with JOB_LOCK:
-                if sym and str(sym).upper() not in JOB["pending"]:
-                    JOB["pending"].append(str(sym).upper())
-                JOB["dirty"] = True
-            return self._json(200, {"ok": True, "state": manage.state()})
+                if sym and str(sym).upper() not in site.job["pending"]:
+                    site.job["pending"].append(str(sym).upper())
+                site.job["dirty"] = True
+            return self._json(200, {"ok": True, "state": manage.state(site.home)})
 
-        if self.path == "/api/refresh":
+        if route == "/api/refresh":
             with JOB_LOCK:
-                pending = list(JOB["pending"])
-                JOB["dirty"] = False
-            if not _start_refresh(pending):
+                pending = list(site.job["pending"])
+                site.job["dirty"] = False
+            if not _start_refresh(site, pending):
                 return self._json(409, {"error": "A refresh is already running"})
             return self._json(200, {"ok": True})
 
@@ -229,24 +264,24 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             return self._json(400, {"error": f"Couldn't read file: {e}"})
 
-        if self.path == "/api/import/preview":
+        if route == "/api/import/preview":
             return self._json(200, result.to_json())
 
-        if self.path == "/api/import/commit":
+        if route == "/api/import/commit":
             portfolio = str(payload.get("portfolio") or "").strip()
             if not importer.VALID_PORTFOLIO.match(portfolio):
                 return self._json(400, {"error": "Portfolio name: letters, numbers, spaces and .&()'- only (max 40)"})
             if result.needs_mapping or not result.records:
                 return self._json(400, {"error": "Nothing to import; check the column mapping"})
-            if JOB["state"] == "running":
+            if site.job["state"] == "running":
                 return self._json(409, {"error": "A refresh is already running; try again when it finishes"})
             holdings, txns, warnings = importer.to_rows(result, portfolio)
             if not holdings and not txns:
                 return self._json(400, {"error": "No rows could be converted", "warnings": warnings})
             with manage.LOCK:
-                out = importer.commit(holdings, txns, portfolio)
+                out = importer.commit(holdings, txns, portfolio, site.home)
             symbols = sorted({r["symbol"] for r in holdings} | {r["Ticker"].split(":", 1)[1] for r in txns})
-            _start_refresh(symbols)
+            _start_refresh(site, symbols)
             return self._json(200, {**out, "warnings": warnings, "symbols": len(symbols)})
         return self._json(404, {"error": "not found"})
 
@@ -260,16 +295,16 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=3000)
     args = ap.parse_args()
-    out = ROOT / "web" / "out"
-    if not (out / "index.html").exists():
-        raise SystemExit(f"{out} has no build yet; run .\\run.ps1 first")
-    handler = functools.partial(Handler, directory=str(out))
+    if not (MAIN.web / "index.html").exists():
+        raise SystemExit(f"{MAIN.web} has no build yet; run .\\run.ps1 first")
     try:
-        httpd = Server(("127.0.0.1", args.port), handler)
+        httpd = Server(("127.0.0.1", args.port), Handler)
     except OSError:
         raise SystemExit(f"Port {args.port} is already in use; stop the other server or pass -Port <n>")
     with httpd:
         print(f"Dashboard: http://localhost:{args.port}  (Ctrl+C to stop)", flush=True)
+        if (DEMO.web / "index.html").exists():
+            print(f"Demo:      http://localhost:{args.port}{DEMO.prefix}/", flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from . import bse
-from .config import CACHE, OUT, ROOT
+from .config import OUT, ROOT
 from .importer import HOLDINGS_HEADER, TXN_HEADER, VALID_PORTFOLIO
 
 LOCK = threading.Lock()
@@ -44,7 +44,7 @@ def _read_csv(path: Path, header: list[str]) -> tuple[list[str], list[dict]]:
 
 def _backup(path: Path) -> None:
     if path.exists():
-        d = CACHE / "backups" / datetime.now().strftime("%Y%m%d-%H%M%S")
+        d = path.parent / ".cache" / "backups" / datetime.now().strftime("%Y%m%d-%H%M%S")
         d.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, d / path.name)
 
@@ -490,23 +490,23 @@ def search(q: str) -> list[dict]:
 
 
 ACTIONS = {
-    "portfolio.create": lambda b: portfolio_create(b["name"]),
-    "portfolio.rename": lambda b: portfolio_rename(b["old"], b["new"]),
-    "portfolio.delete": lambda b: portfolio_delete(b["name"]),
-    "portfolio.reorder": lambda b: portfolio_reorder(list(b["order"])),
-    "holding.upsert": lambda b: holding_upsert(b["portfolio"], b["holding"], b.get("original")),
-    "holding.delete": lambda b: holding_delete(b["portfolio"], b["exchange"], b["symbol"]),
-    "txn.add": lambda b: txn_add(b["portfolio"], b["txn"]),
-    "txn.delete": lambda b: txn_delete(b["id"]),
-    "personal.save": lambda b: personal_save(b["personal"]),
+    "portfolio.create": lambda b, r: portfolio_create(b["name"], root=r),
+    "portfolio.rename": lambda b, r: portfolio_rename(b["old"], b["new"], root=r),
+    "portfolio.delete": lambda b, r: portfolio_delete(b["name"], root=r),
+    "portfolio.reorder": lambda b, r: portfolio_reorder(list(b["order"]), root=r),
+    "holding.upsert": lambda b, r: holding_upsert(b["portfolio"], b["holding"], b.get("original"), root=r),
+    "holding.delete": lambda b, r: holding_delete(b["portfolio"], b["exchange"], b["symbol"], root=r),
+    "txn.add": lambda b, r: txn_add(b["portfolio"], b["txn"], root=r),
+    "txn.delete": lambda b, r: txn_delete(b["id"], root=r),
+    "personal.save": lambda b, r: personal_save(b["personal"], root=r),
 }
 
 
-def apply(action: str, body: dict) -> None:
+def apply(action: str, body: dict, root: Path = ROOT) -> None:
     if action not in ACTIONS:
         raise ManageError(f"Unknown action {action!r}")
     with LOCK:
         try:
-            ACTIONS[action](body)
+            ACTIONS[action](body, root)
         except KeyError as e:
             raise ManageError(f"Missing field {e}")

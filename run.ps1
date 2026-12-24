@@ -7,6 +7,7 @@
   .\run.ps1 -Only AAPL,INFY   # refresh just these symbols
   .\run.ps1 -NoServe        # refresh data only
   .\run.ps1 -ServeOnly      # just serve the last build
+  .\run.ps1 -Demo           # also build the sample-data demo, served at /demo (kept up to date from then on)
 .NOTES
   Runs Next.js via node directly (no npm/npx), so after the one-time install nothing contacts the
   npm registry. Serving uses Python's http.server.
@@ -17,6 +18,7 @@ param(
     [switch]$NoAI,
     [switch]$NoServe,
     [switch]$ServeOnly,
+    [switch]$Demo,
     [int]$Port = 3000
 )
 $ErrorActionPreference = "Stop"
@@ -45,6 +47,11 @@ if (-not $ServeOnly) {
         node node_modules\next\dist\bin\next build
         if ($LASTEXITCODE -ne 0) { throw "next build failed" }
     } finally { Pop-Location }
+
+    if ($Demo -or (Test-Path .cache\demo\site)) {
+        .\.venv\Scripts\python -m pipeline.demo
+        if ($LASTEXITCODE -ne 0) { Write-Warning "The demo wasn't updated; your own dashboard is fine." }
+    }
 }
 
 if ($NoServe) { return }

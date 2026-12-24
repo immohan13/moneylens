@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { apiUrl } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 type Holding = Record<string, string>;
@@ -24,7 +25,7 @@ type SearchHit = { symbol: string; exchange: string; name: string; type: string 
 const HEADERS = { "Content-Type": "application/json", "X-MoneyLens": "1" };
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(path, body === undefined ? { headers: HEADERS } : { method: "POST", headers: HEADERS, body: JSON.stringify(body) });
+  const r = await fetch(apiUrl(path), body === undefined ? { headers: HEADERS } : { method: "POST", headers: HEADERS, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error ?? r.statusText);
   return j as T;
@@ -72,7 +73,7 @@ function SymbolSearch({ onPick }: { onPick: (h: SearchHit) => void }) {
     timer.current = setTimeout(async () => {
       setBusy(true);
       try {
-        setHits((await api<{ results: SearchHit[] }>(`/api/manage/search?q=${encodeURIComponent(q.trim())}`)).results);
+        setHits((await api<{ results: SearchHit[] }>(`manage/search?q=${encodeURIComponent(q.trim())}`)).results);
       } catch {
         setHits([]);
       } finally {
@@ -145,7 +146,7 @@ function HoldingForm({ portfolio, editing, onDone, onCancel }: { portfolio: stri
     setError(null);
     try {
       const original = editing ? { portfolio, exchange: editing.exchange ?? "US", symbol: editing.symbol } : undefined;
-      onDone((await api<{ state: State }>("/api/manage", { action: "holding.upsert", portfolio, holding: h, original })).state);
+      onDone((await api<{ state: State }>("manage", { action: "holding.upsert", portfolio, holding: h, original })).state);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -267,7 +268,7 @@ function TxnForm({ portfolio, onDone, onCancel }: { portfolio: string; onDone: (
     setBusy(true);
     setError(null);
     try {
-      onDone((await api<{ state: State }>("/api/manage", { action: "txn.add", portfolio, txn: t })).state);
+      onDone((await api<{ state: State }>("manage", { action: "txn.add", portfolio, txn: t })).state);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -345,7 +346,7 @@ function PortfoliosPanel({ state, setState, flash }: { state: State; setState: (
 
   const run = async (body: Record<string, unknown>, ok?: string) => {
     try {
-      const r = await api<{ state: State }>("/api/manage", body);
+      const r = await api<{ state: State }>("manage", body);
       setState(r.state);
       if (ok) flash(ok);
       return true;
@@ -584,7 +585,7 @@ function PersonalPanel({ state, setState, flash }: { state: State; setState: (s:
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api<{ state: State }>("/api/manage", { action: "personal.save", personal: p });
+      const r = await api<{ state: State }>("manage", { action: "personal.save", personal: p });
       setState(r.state);
       setP(structuredClone(r.state.personal ?? {}));
       flash("Saved home, loans, vehicles and CDs");
@@ -836,13 +837,13 @@ export default function ManagePage() {
   }, []);
 
   useEffect(() => {
-    api<State>("/api/manage/state")
+    api<State>("manage/state")
       .then((s) => {
         setState(s);
         setApiOk(true);
       })
       .catch(() => setApiOk(false));
-    api<Job>("/api/status")
+    api<Job>("status")
       .then((j) => {
         setJob(j);
         if (j.dirty) setDirty(true);
@@ -852,13 +853,13 @@ export default function ManagePage() {
 
   useEffect(() => {
     if (job?.state !== "running") return;
-    const t = setInterval(() => api<Job>("/api/status").then(setJob).catch(() => {}), 2000);
+    const t = setInterval(() => api<Job>("status").then(setJob).catch(() => {}), 2000);
     return () => clearInterval(t);
   }, [job?.state]);
 
   const refresh = async () => {
     try {
-      await api("/api/refresh", {});
+      await api("refresh", {});
       setDirty(false);
       setJob({ state: "running", message: "Refreshing dashboard…" });
     } catch (e) {

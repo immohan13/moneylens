@@ -4,6 +4,7 @@ import { CheckCircle2, FileUp, Link2, Loader2, LogIn, RefreshCw, ShieldCheck, Tr
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { apiUrl } from "@/lib/data";
 import { toBase64 } from "@/lib/utils";
 
 type Item = {
@@ -31,7 +32,7 @@ const secondary = "inline-flex cursor-pointer items-center gap-1.5 rounded-xl bo
 const num = (v: number | null, digits = 2) => (v == null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: digits }));
 
 // Remembers which accounts were compared with which portfolio, in this browser only.
-const MAP_KEY = "zerodha-accounts";
+const MAP_KEY = `zerodha-accounts${process.env.NEXT_PUBLIC_DEMO ? "-demo" : ""}`;
 const readMap = (): Record<string, string[]> => {
   try {
     return JSON.parse(localStorage.getItem(MAP_KEY) ?? "{}");
@@ -41,7 +42,7 @@ const readMap = (): Record<string, string[]> => {
 };
 
 async function post(action: string, body: object = {}) {
-  const r = await fetch(`/api/kite/${action}`, { method: "POST", headers: HEADERS, body: JSON.stringify(body) });
+  const r = await fetch(apiUrl(`kite/${action}`), { method: "POST", headers: HEADERS, body: JSON.stringify(body) });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error ?? r.statusText);
   return j;
@@ -61,7 +62,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
   const [job, setJob] = useState<Job | null>(null);
 
   const loadStatus = useCallback(async () => {
-    const s: Status = await fetch("/api/kite/status", { headers: HEADERS }).then((r) => r.json());
+    const s: Status = await fetch(apiUrl("kite/status"), { headers: HEADERS }).then((r) => r.json());
     setStatus(s);
     const failed = new URLSearchParams(window.location.search).get("zerodha") === "failed";
     setError(s.error || (failed ? "Zerodha sign-in didn't finish or the link expired. Click Connect Zerodha to try again." : ""));
@@ -74,7 +75,7 @@ export function ZerodhaSync({ portfolios }: { portfolios: string[] }) {
   useEffect(() => {
     if (job?.state !== "running") return;
     const t = setInterval(async () => {
-      const r = await fetch("/api/status", { headers: HEADERS }).then((x) => x.json()).catch(() => null);
+      const r = await fetch(apiUrl("status"), { headers: HEADERS }).then((x) => x.json()).catch(() => null);
       if (r && r.state !== "running") setJob(r);
     }, 2000);
     return () => clearInterval(t);
