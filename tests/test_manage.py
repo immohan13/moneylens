@@ -101,3 +101,18 @@ def test_personal_save_round_trip(root):
     assert saved["home"]["monthly_costs"] == {"hoa": 300.0}
     with pytest.raises(ManageError):
         manage.personal_save({"vehicles": [{"name": "X", "purchase_price": 1, "purchase_date": "2024-01-01", "loan": "missing"}]}, root=root)
+
+
+def test_personal_save_keeps_cds_and_records_past_house_values(root):
+    home = {"name": "Home", "purchase_price": 500000, "purchase_date": "2024-06-01", "down_payment": 100000,
+            "estimates": [{"source": "A", "value": 510000, "as_of": "2026-01-01"}, {"source": "B", "value": 520000, "as_of": "2026-01-05"}]}
+    cd = {"name": "CD", "amount": 10000, "rate_pct": 4, "term_months": 12, "open_date": "2026-01-01"}
+    manage.personal_save({"home": home, "deposits": [cd]}, root=root)
+    load = lambda: yaml.safe_load((root / "personal.yaml").read_text(encoding="utf-8"))  # noqa: E731
+    assert "value_history" not in load()["home"] and load()["deposits"][0]["compounding"] == "monthly"
+
+    home["estimates"] = [{"source": "A", "value": 530000, "as_of": "2026-06-01"}]
+    manage.personal_save({"home": home, "deposits": [cd]}, root=root)
+    assert load()["home"]["value_history"] == [{"date": "2026-01-05", "value": 515000.0}]
+    with pytest.raises(ManageError):
+        manage.personal_save({"deposits": [{**cd, "open_date": ""}]}, root=root)

@@ -9,7 +9,7 @@ import { Heatmap } from "@/components/Heatmap";
 import { Hero, StatRow } from "@/components/Hero";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ValueChart } from "@/components/ValueChart";
-import { HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
+import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
 import { loadPortfolio, type Portfolio, type Row } from "@/lib/data";
 import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
 
@@ -132,7 +132,7 @@ export default function Home() {
 
       <Tabs value={tab} onValueChange={setTab} className="mb-5">
         <TabsList>
-          {["All", ...data.portfolios, ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : [])].map((p) => (
+          {["All", ...data.portfolios, ...(nw?.deposits?.length ? [CD_TAB] : []), ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : [])].map((p) => (
             <TabsTrigger key={p} value={p}>
               {p}
             </TabsTrigger>
@@ -142,6 +142,8 @@ export default function Home() {
 
       {nw && tab === HOME_TAB ? (
         <HomeView nw={nw} />
+      ) : nw?.deposits?.length && tab === CD_TAB ? (
+        <DepositsView nw={nw} />
       ) : nw && tab === NET_WORTH_TAB ? (
         <NetWorthView nw={nw} investments={investmentTotal} usdInr={data.usd_inr} />
       ) : (
@@ -170,7 +172,7 @@ export default function Home() {
             </div>
           </div>
           <Donut slices={allocBy === "portfolio" ? byPortfolio : byHolding} showReturns />
-          <p className="small muted">Investments only; the home and cars are on the Net worth tab.</p>
+          <p className="small muted">Investments only; the home, cars and CDs are on the Net worth tab.</p>
         </div>
       )}
 

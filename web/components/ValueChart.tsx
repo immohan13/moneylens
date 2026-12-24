@@ -20,7 +20,7 @@ export function ValueChart({ points, title }: { points: Point[]; title: string }
       <div className="topbar" style={{ marginBottom: 6 }}>
         <div>
           <h2 style={{ marginBottom: 2 }}>{title}</h2>
-          <div className="small muted">Value of today&apos;s holdings over the past year (current quantities, weekly closes)</div>
+          <div className="small muted">What the shares you hold today were worth over the past year. This isn&apos;t your profit: it ignores when you bought and anything you sold.</div>
         </div>
         <div className="text-right">
           <div className="text-lg font-bold">{moneyBig(last)}</div>

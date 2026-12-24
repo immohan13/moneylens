@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowUp, Car, Check, Home, Landmark, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Car, Check, Home, Landmark, Loader2, Pencil, PiggyBank, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ type Personal = {
   home?: { name?: string; purchase_price?: number; purchase_date?: string; down_payment?: number; estimates?: { source: string; value: number; as_of: string }[]; monthly_costs?: Record<string, number> };
   vehicles?: { name: string; purchase_price: number; purchase_date: string; loan?: string }[];
   loans?: { id?: string; name: string; secures?: string; original_amount: number; rate_pct: number; term_months: number; first_payment: string; payment: number; balance: number; balance_as_of?: string }[];
+  deposits?: { name: string; amount: number; rate_pct: number; term_months: number; open_date: string; compounding?: string }[];
   depreciation_per_year?: number;
 };
 type State = { using_samples: boolean; portfolios: PortfolioState[]; personal: Personal | null };
@@ -572,9 +573,11 @@ function PersonalPanel({ state, setState, flash }: { state: State; setState: (s:
   const home = p.home;
   const loans = p.loans ?? [];
   const vehicles = p.vehicles ?? [];
+  const deposits = p.deposits ?? [];
   const setHome = (k: string, v: unknown) => setP((x) => ({ ...x, home: { ...(x.home ?? {}), [k]: v } }));
   const setLoan = (i: number, k: string, v: unknown) => setP((x) => ({ ...x, loans: (x.loans ?? []).map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
   const setVeh = (i: number, k: string, v: unknown) => setP((x) => ({ ...x, vehicles: (x.vehicles ?? []).map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
+  const setCd = (i: number, k: string, v: unknown) => setP((x) => ({ ...x, deposits: (x.deposits ?? []).map((d, j) => (j === i ? { ...d, [k]: v } : d)) }));
   // Must match the id derivation in pipeline.manage.personal_save for new loans.
   const loanIds = loans.map((l) => l.id ?? ((l.name || "loan").toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 20) || "loan"));
 
@@ -584,7 +587,7 @@ function PersonalPanel({ state, setState, flash }: { state: State; setState: (s:
       const r = await api<{ state: State }>("/api/manage", { action: "personal.save", personal: p });
       setState(r.state);
       setP(structuredClone(r.state.personal ?? {}));
-      flash("Saved home, loans and vehicles");
+      flash("Saved home, loans, vehicles and CDs");
     } catch (e) {
       flash(errText(e), true);
     } finally {
@@ -768,9 +771,48 @@ function PersonalPanel({ state, setState, flash }: { state: State; setState: (s:
         </Field>
       </div>
 
+      <div className="card" style={{ marginBottom: 0 }}>
+        {heading(
+          <PiggyBank size={16} />,
+          "Certificates of deposit",
+          <button className={primary} onClick={() => setP((x) => ({ ...x, deposits: [...(x.deposits ?? []), { name: "", amount: undefined as unknown as number, rate_pct: undefined as unknown as number, term_months: 12, open_date: "", compounding: "monthly" }] }))}>
+            <Plus size={15} /> Add CD
+          </button>,
+        )}
+        {deposits.length === 0 && <p className="text-sm text-muted">No CDs. With one, a CDs tab shows interest earned and the value at maturity.</p>}
+        {deposits.map((d, i) => (
+          <div key={i} className="mb-3 grid items-end gap-3 rounded-xl border border-line p-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr_1fr_1fr_auto]">
+            <Field label="Name">
+              <input className={input} value={d.name} onChange={(e) => setCd(i, "name", e.target.value)} placeholder="CD (12 month)" />
+            </Field>
+            <Field label="Deposit ($)">
+              <input className={input} inputMode="decimal" value={d.amount ?? ""} onChange={(e) => setCd(i, "amount", num(e.target.value))} />
+            </Field>
+            <Field label="Rate (%, not APY)">
+              <input className={input} inputMode="decimal" value={d.rate_pct ?? ""} onChange={(e) => setCd(i, "rate_pct", num(e.target.value))} />
+            </Field>
+            <Field label="Term (months)">
+              <input className={input} inputMode="numeric" value={d.term_months ?? ""} onChange={(e) => setCd(i, "term_months", num(e.target.value))} />
+            </Field>
+            <Field label="Opened">
+              <input className={input} type="date" max={today()} value={d.open_date ?? ""} onChange={(e) => setCd(i, "open_date", e.target.value)} />
+            </Field>
+            <Field label="Compounding">
+              <select className={input} value={d.compounding ?? "monthly"} onChange={(e) => setCd(i, "compounding", e.target.value)}>
+                <option value="monthly">Monthly</option>
+                <option value="daily">Daily</option>
+              </select>
+            </Field>
+            <button className={iconBtn} onClick={() => setP((x) => ({ ...x, deposits: (x.deposits ?? []).filter((_, j) => j !== i) }))} aria-label="Remove CD">
+              <Trash2 size={15} />
+            </button>
+          </div>
+        ))}
+      </div>
+
       <div className="sticky bottom-4 flex justify-end">
         <button className={cn(primary, "px-6 py-3 text-base")} onClick={save} disabled={busy}>
-          {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Save home, loans & vehicles
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Save home, loans, vehicles & CDs
         </button>
       </div>
     </div>
@@ -878,7 +920,7 @@ export default function ManagePage() {
           <Tabs value={tab} onValueChange={setTab} className="mb-5">
             <TabsList>
               <TabsTrigger value="portfolios">Portfolios & holdings</TabsTrigger>
-              <TabsTrigger value="personal">Home, loans & vehicles</TabsTrigger>
+              <TabsTrigger value="personal">Home, loans, vehicles & CDs</TabsTrigger>
             </TabsList>
           </Tabs>
           {tab === "portfolios" ? <PortfoliosPanel state={state} setState={setState} flash={flash} /> : <PersonalPanel state={state} setState={setState} flash={flash} />}

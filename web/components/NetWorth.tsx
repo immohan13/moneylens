@@ -1,9 +1,11 @@
 import { Fragment } from "react";
-import type { Loan, NetWorth } from "@/lib/data";
+import { TrendChart } from "@/components/TrendChart";
+import type { Deposit, Loan, NetWorth } from "@/lib/data";
 import { inrBig, inrWords, money, moneyBig, pct, signedMoney, tone } from "@/lib/format";
 
 export const HOME_TAB = "Home";
 export const NET_WORTH_TAB = "Net worth";
+export const CD_TAB = "CDs";
 
 const COST_LABEL: Record<string, string> = { mortgage: "Mortgage (P&I)", hoa: "HOA", property_tax: "Property tax" };
 
@@ -72,6 +74,19 @@ export function HomeView({ nw }: { nw: NetWorth }) {
         <Stat label="Home equity" value={moneyBig(h.equity)} sub={`${moneyBig(h.equity_at_purchase_price)} at purchase price`} />
         <Stat label="Monthly cost" value={money(h.monthly_total)} />
       </div>
+      {h.history && (
+        <TrendChart
+          title="House value, equity and interest"
+          subtitle={`Since purchase. House value is known on ${h.history.filter((p) => p.known).length} dates (purchase and online estimates); a straight line joins them.`}
+          points={h.history}
+          fromZero
+          series={[
+            { key: "value", label: "House value", color: "var(--accent)", note: `(${pct((h.change_since_purchase / h.purchase_price) * 100, 1)})` },
+            { key: "equity_paid", label: "Equity you've paid in", color: "var(--up)", note: "(down payment + principal)" },
+            { key: "interest", label: "Interest paid", color: "var(--down)" },
+          ]}
+        />
+      )}
       <div className="grid two">
         <div>{mortgage && <LoanCard loan={mortgage} />}</div>
         <div>
@@ -116,6 +131,58 @@ export function HomeView({ nw }: { nw: NetWorth }) {
   );
 }
 
+function DepositCard({ d, asOf }: { d: Deposit; asOf: string }) {
+  return (
+    <>
+      <div className="grid cards">
+        <Stat label="Value today" value={money(d.value)} sub={`${money(d.amount)} deposited`} />
+        <Stat label="Interest earned" value={signedMoney(d.interest_earned)} cls={tone(d.interest_earned)} sub={`${pct((d.interest_earned / d.amount) * 100)} so far`} />
+        <Stat label="At maturity" value={money(d.maturity_value)} sub={`${signedMoney(d.maturity_interest)} interest`} />
+        <Stat label={d.matured ? "Matured" : "Matures"} value={d.maturity_date} sub={d.matured ? "Interest stopped; roll it over or withdraw" : `${d.days_left} days left`} />
+      </div>
+      <div className="grid two">
+        <TrendChart
+          title={d.name}
+          subtitle="Value with interest left in the CD, from deposit to maturity"
+          points={d.history}
+          today={asOf}
+          series={[{ key: "value", label: "Value today", color: "var(--up)" }]}
+        />
+        <div className="card">
+          <h2>Details</h2>
+          <div className="range-track" title={`${(d.progress * 100).toFixed(0)}% of the term completed`}>
+            <div className="range-fill" style={{ width: `${d.progress * 100}%` }} />
+          </div>
+          <p className="small muted">{(d.progress * 100).toFixed(0)}% of the term completed</p>
+          <dl className="kv">
+            <dt>Opened</dt>
+            <dd>{d.open_date}</dd>
+            <dt>Term</dt>
+            <dd>{d.term_months} months</dd>
+            <dt>Rate</dt>
+            <dd>{d.rate_pct}%</dd>
+            <dt>APY</dt>
+            <dd>{d.apy_pct}%</dd>
+            <dt>Compounding</dt>
+            <dd className="capitalize">{d.compounding}</dd>
+          </dl>
+          <p className="small muted">Estimated from the rate; your statement is the exact figure. Edit it under Manage.</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function DepositsView({ nw }: { nw: NetWorth }) {
+  return (
+    <>
+      {nw.deposits!.map((d, i) => (
+        <DepositCard key={i} d={d} asOf={nw.as_of} />
+      ))}
+    </>
+  );
+}
+
 export function NetWorthView({ nw, investments, usdInr }: { nw: NetWorth; investments: number; usdInr: number }) {
   const assets = investments + nw.assets;
   const net = assets - nw.liabilities;
@@ -145,6 +212,15 @@ export function NetWorthView({ nw, investments, usdInr }: { nw: NetWorth; invest
             <tbody>
               <tr><td>Investments (all portfolio tabs)</td><td>{moneyBig(investments)}</td></tr>
               {nw.home && <tr><td>{nw.home.name}</td><td>{moneyBig(nw.home.value)}</td></tr>}
+              {nw.deposits?.map((d, i) => (
+                <tr key={`cd-${i}`}>
+                  <td>
+                    {d.name}
+                    <div className="name">{moneyBig(d.amount)} at {d.rate_pct}% · matures {d.maturity_date}</div>
+                  </td>
+                  <td>{moneyBig(d.value)}</td>
+                </tr>
+              ))}
               {nw.vehicles.map((v) => (
                 <tr key={v.name}>
                   <td>

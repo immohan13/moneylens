@@ -361,7 +361,7 @@ def txn_delete(txn_id: str, root: Path = ROOT) -> None:
         _adjust_holding(root, hit["Portfolio"], exch, sym.upper(), -shares if buy else shares, -cost if buy else None)
 
 
-# ---------- personal (home / vehicles / loans) ----------
+# ---------- personal (home / vehicles / loans / CDs) ----------
 
 def _req_num(d: dict, k: str, label: str, allow_zero: bool = True) -> float:
     try:
@@ -373,9 +373,22 @@ def _req_num(d: dict, k: str, label: str, allow_zero: bool = True) -> float:
     return x
 
 
+def _value_history(home: dict, saved: dict) -> list[dict]:
+    """Past house values. When the estimates change, the previous average is kept as a dated point for the Home chart."""
+    points = {_date_or_blank(v.get("date"), "House value date"): _req_num(v, "value", "House value", False) for v in home.get("value_history") or []}
+    old = [e for e in saved.get("estimates") or [] if e.get("value")]
+    if old:
+        taken = max(str(e["as_of"]) for e in old)
+        newest = max((str(e.get("as_of") or "") for e in home.get("estimates") or []), default="")
+        if newest > taken:
+            points[taken] = round(sum(float(e["value"]) for e in old) / len(old), 2)
+    return [{"date": d, "value": v} for d, v in sorted(points.items()) if d]
+
+
 def personal_save(data: dict, root: Path = ROOT) -> None:
-    """Validate and write personal.yaml. Accepts {home, vehicles, loans, depreciation_per_year}."""
+    """Validate and write personal.yaml. Accepts {home, vehicles, loans, deposits, depreciation_per_year}."""
     p = _paths(root)
+    saved = yaml.safe_load(p["personal"].read_text(encoding="utf-8")) or {} if p["personal"].exists() else {}
     out: dict = {}
     home = data.get("home")
     if home:
@@ -389,6 +402,9 @@ def personal_save(data: dict, root: Path = ROOT) -> None:
             ],
             "monthly_costs": {re.sub(r"[^a-z0-9_]", "_", str(k).lower())[:30]: float(v) for k, v in (home.get("monthly_costs") or {}).items() if v not in (None, "")},
         }
+        past = _value_history(home, saved.get("home") or {})
+        if past:
+            out["home"]["value_history"] = past
     loans, ids = [], set()
     for l in data.get("loans") or []:
         lid = re.sub(r"[^a-z0-9_]", "_", str(l.get("id") or l.get("name") or "loan").lower())[:20] or "loan"
@@ -411,6 +427,21 @@ def personal_save(data: dict, root: Path = ROOT) -> None:
         if v.get("loan") and v["loan"] not in ids:
             raise ManageError(f"Vehicle {v.get('name')}: linked loan {v['loan']!r} doesn't exist")
         vehicles.append({"name": str(v.get("name") or "Vehicle")[:60], "purchase_price": _req_num(v, "purchase_price", "Vehicle", False), "purchase_date": str(v.get("purchase_date") or ""), **({"loan": v["loan"]} if v.get("loan") else {})})
+    deposits = []
+    for d in data.get("deposits") or []:
+        label = f"CD {d.get('name') or ''}".strip()
+        opened = _date_or_blank(d.get("open_date"), f"{label} open date")
+        if not opened:
+            raise ManageError(f"{label}: open date is required")
+        term = int(_req_num(d, "term_months", label, False))
+        if not 1 <= term <= 600:
+            raise ManageError(f"{label}: term must be 1 to 600 months")
+        deposits.append({
+            "name": str(d.get("name") or "CD")[:60], "amount": _req_num(d, "amount", label, False), "rate_pct": _req_num(d, "rate_pct", label),
+            "term_months": term, "open_date": opened, "compounding": "daily" if d.get("compounding") == "daily" else "monthly",
+        })
+    if deposits:
+        out["deposits"] = deposits
     if vehicles:
         out["vehicles"] = vehicles
     if loans:

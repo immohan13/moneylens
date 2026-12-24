@@ -80,8 +80,28 @@ export type Loan = {
   payoff: string;
 };
 
+export type Deposit = {
+  name: string;
+  amount: number;
+  rate_pct: number;
+  apy_pct: number;
+  compounding: string;
+  term_months: number;
+  open_date: string;
+  maturity_date: string;
+  matured: boolean;
+  days_left: number;
+  progress: number;
+  value: number;
+  interest_earned: number;
+  maturity_value: number;
+  maturity_interest: number;
+  history: { date: string; value: number }[];
+};
+
 export type NetWorth = {
   as_of: string;
+  deposits?: Deposit[];
   home: {
     name: string;
     purchase_price: number;
@@ -95,6 +115,7 @@ export type NetWorth = {
     mortgage: string | null;
     monthly_costs: Record<string, number>;
     monthly_total: number;
+    history?: { date: string; value: number; known: boolean; equity_paid: number; interest: number }[];
   } | null;
   vehicles: { name: string; purchase_price: number; purchase_date: string; value: number; loan: string | null; equity: number }[];
   loans: Loan[];

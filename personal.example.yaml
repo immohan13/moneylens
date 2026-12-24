@@ -1,4 +1,4 @@
-# Sample home, vehicles and loans for the Home and Net worth tabs. Copy to personal.yaml (git-ignored).
+# Sample home, vehicles, loans and CDs for the Home, CDs and Net worth tabs. Copy to personal.yaml (git-ignored).
 # Update `estimates` and loan `balance` from your lender / Redfin / Zillow whenever you like.
 
 home:
@@ -9,6 +9,8 @@ home:
   estimates:                  # online estimates; value shown is their average
     - {source: Redfin, value: 520000, as_of: 2026-12-01}
     - {source: Zillow, value: 510000, as_of: 2026-12-01}
+  value_history:              # optional past values for the Home chart; Manage adds one whenever estimates change
+    - {date: 2025-06-01, value: 508000}
   monthly_costs:
     hoa: 300
     property_tax: 450
@@ -44,3 +46,11 @@ loans:
     payment: 552.50
     balance: 13900.00
     balance_as_of: 2026-12-01
+
+deposits:                     # certificates of deposit
+  - name: CD (12 month)
+    amount: 10000
+    rate_pct: 4.0             # nominal rate, not APY
+    term_months: 12
+    open_date: 2026-06-01
+    compounding: monthly      # monthly or daily
