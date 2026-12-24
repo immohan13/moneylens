@@ -103,25 +103,28 @@ export default function Home() {
   const digestItems = data.digest.items.filter((i) => tab === "All" || data.holdings.some((h) => h.symbol === i.symbol && h.portfolio === tab));
   const nw = data.networth ?? null;
   const investmentTotal = data.holdings.reduce((a, h) => a + (h.value_usd ?? 0), 0);
+  const deposits = nw?.deposits ?? [];
+  const cdTotal = deposits.reduce((a, d) => a + d.value, 0);
+  const cdSlices: Slice[] = cdTotal ? [{ label: CD_TAB, value: cdTotal, gainPct: (deposits.reduce((a, d) => a + d.interest_earned, 0) / deposits.reduce((a, d) => a + d.amount, 0)) * 100 }] : [];
   const gainPctOf = (hs: Row[]) => {
     const cost = hs.reduce((a, h) => a + (h.cost_usd ?? 0), 0);
     const gain = hs.reduce((a, h) => a + (h.gain_usd ?? 0), 0);
     return cost ? (gain / cost) * 100 : null;
   };
-  const byPortfolio: Slice[] = data.portfolios
+  const byPortfolio: Slice[] = [...data.portfolios
     .map((p) => {
       const hs = data.holdings.filter((h) => h.portfolio === p);
       return { label: p, value: hs.reduce((a, h) => a + (h.value_usd ?? 0), 0), ret: data.portfolio_returns?.[p], gainPct: gainPctOf(hs) };
-    })
+    }), ...cdSlices]
     .sort((x, y) => y.value - x.value);
   const holdingSlices: Slice[] = combineAcrossPortfolios(data.holdings)
     .map((h) => ({ label: /^\d/.test(h.symbol) ? h.name.split(/\s+/).slice(0, 3).join(" ") : h.symbol, value: h.value_usd ?? 0, ret: h.sec_return, gainPct: h.gain_pct }))
     .sort((x, y) => y.value - x.value);
-  const byHolding: Slice[] = [...holdingSlices.slice(0, 12), { label: `Other (${holdingSlices.length - 12})`, value: holdingSlices.slice(12).reduce((a, s) => a + s.value, 0) }];
+  const byHolding: Slice[] = [...holdingSlices.slice(0, 12), { label: `Other (${holdingSlices.length - 12})`, value: holdingSlices.slice(12).reduce((a, s) => a + s.value, 0) }, ...cdSlices];
 
   return (
     <>
-      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} />
+      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} cds={cdTotal} />
 
       {data.warnings.length > 0 && (
         <details className="banner">
@@ -172,7 +175,7 @@ export default function Home() {
             </div>
           </div>
           <Donut slices={allocBy === "portfolio" ? byPortfolio : byHolding} showReturns />
-          <p className="small muted">Investments only; the home, cars and CDs are on the Net worth tab.</p>
+          <p className="small muted">Investments only; the home and cars are on the Net worth tab.</p>
         </div>
       )}
 

@@ -55,6 +55,7 @@ Column layouts follow published sample files and open-source importers. Formats 
 | Groww order history | Reports → Stocks order history | XLSX / CSV | Transactions (cancelled/rejected orders skipped) | Partly verified |
 | Google Finance | No native export; use the transactions table copied into CSV or a third-party exporter (`Symbol,Type,Date,Shares,Price,…`) | CSV | Transactions | Partly verified |
 | Fidelity | Accounts → Positions → Download | CSV | Holdings (cost basis per share) | Verified sample header |
+| Fidelity history | Accounts & Trade → Portfolio → one account → Activity & Orders → History → Download as CSV (about a year per file, up to 5 years back) | CSV | Transactions: stock and fund buys, sells and reinvestments. Options and money market rows are skipped; transfers, splits and stock awards are listed as warnings | Published sample |
 | Charles Schwab positions | Accounts → Positions → Export | CSV | Holdings | Partly verified |
 | Charles Schwab transactions | Accounts → History → Export | CSV | Transactions (buys/sells only) | Verified sample header |
 | Robinhood | Account → Reports and statements → Reports → Generate (account activity) | CSV | Transactions (buys/sells only) | Verified sample header |

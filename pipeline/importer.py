@@ -47,6 +47,8 @@ class Profile:
     include: dict[str, list[str]] = field(default_factory=dict)  # column alias -> allowed values (case-insensitive)
     exclude: dict[str, str] = field(default_factory=dict)  # column alias -> regex of values to drop
     signed_qty: bool = False  # buy/sell given by quantity sign (no side column)
+    side_re: dict[str, str] = field(default_factory=dict)  # regex on the side text -> BUY/SELL, for descriptive actions
+    month_first: bool = False  # dates like 05-06-2026 mean May 6
 
 
 # Column layouts follow published samples/importers (see docs/importing.md for sources and confidence).
@@ -74,6 +76,13 @@ PROFILES: list[Profile] = [
     Profile(
         "fidelity_positions", "Fidelity positions", "holdings", ["accountnumber", "symbol", "description", "quantity", "lastprice"],
         {"symbol": ["Symbol"], "name": ["Description"], "quantity": ["Quantity"], "avg_cost": ["Cost Basis Per Share", "Average Cost Basis"], "cost_total": ["Cost Basis Total", "Cost Basis"]},
+    ),
+    Profile(
+        "fidelity_history", "Fidelity account history", "transactions", ["rundate", "action", "symbol", "quantity", "price"],
+        {"date": ["Run Date"], "side": ["Action"], "symbol": ["Symbol"], "name": ["Description"], "quantity": ["Quantity"], "price": ["Price ($)", "Price"], "amount": ["Amount ($)", "Amount"]},
+        skip_side=True, month_first=True, side_re={r"^(YOU BOUGHT|REINVESTMENT)\b": "BUY", r"^YOU SOLD\b": "SELL"},
+        # Options are listed as "-XLU260814C46"; money market funds are the cash balance.
+        exclude={"Symbol": r"^-|^(SPAXX|FDRXX|FZFXX|SPRXX|FCASH)\b", "Description": r"money market|^cash$"},
     ),
     Profile(
         "schwab_positions", "Charles Schwab positions", "holdings", ["symbol", "description", "qtyquantity"],
@@ -201,13 +210,13 @@ def num(v) -> float | None:
 DATE_FORMATS = ["%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d, %H:%M:%S", "%Y%m%d", "%m/%d/%Y", "%m/%d/%y", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%d %b %Y", "%b %d, %Y", "%Y/%m/%d"]
 
 
-def parse_date(v: str) -> str | None:
+def parse_date(v: str, month_first: bool = False) -> str | None:
     s = re.sub(r"\s+as of.*$", "", str(v or "").strip(), flags=re.I)
     if not s:
         return None
     # Full value first, then just the date part ("2026-01-05, 10:30:00", "13-12-2026 10:15 AM", ISO timestamps).
     for candidate in (s, s.split("T")[0], s.split(" ")[0].rstrip(",")):
-        for f in DATE_FORMATS:
+        for f in (["%m-%d-%Y", "%m-%d-%y"] if month_first else []) + DATE_FORMATS:
             try:
                 return datetime.strptime(candidate, f).date().isoformat()
             except ValueError:
@@ -215,8 +224,11 @@ def parse_date(v: str) -> str | None:
     return None
 
 
-def parse_side(v: str, extra: dict[str, str]) -> str | None:
+def parse_side(v: str, extra: dict[str, str], patterns: dict[str, str] | None = None) -> str | None:
     s = str(v or "").strip().lower()
+    for rx, side in (patterns or {}).items():
+        if re.search(rx, s, re.I):
+            return side
     if s.upper() in extra:
         return extra[s.upper()]
     if s in BUY_WORDS:
@@ -343,11 +355,14 @@ def parse_file(data: bytes, filename: str, portal: str | None = None, mapping: d
                 if rec["avg_cost"] is None and rec["cost_total"] is not None and rec["quantity"]:
                     rec["avg_cost"] = abs(rec["cost_total"]) / rec["quantity"]
             else:
-                d = parse_date(get(r, "date"))
-                side = parse_side(get(r, "side"), profile.side_map) if "side" in idx else ("BUY" if qty > 0 else "SELL")
+                d = parse_date(get(r, "date"), profile.month_first)
+                side = parse_side(get(r, "side"), profile.side_map, profile.side_re) if "side" in idx else ("BUY" if qty > 0 else "SELL")
                 if side is None:
                     skipped += 1
-                    if not profile.skip_side:
+                    if profile.side_re:
+                        # Shares moved without a trade (transfer, split, stock award): the share count will need checking.
+                        warnings.append(f"{sym}: {abs(qty):g} shares on {get(r, 'date')} weren't a buy or sell ({' '.join(get(r, 'side').split()[:2]).title()}); not imported")
+                    elif not profile.skip_side:
                         warnings.append(f"Unrecognized buy/sell value {get(r, 'side')!r}; row skipped")
                     continue
                 if d is None:

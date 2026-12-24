@@ -141,3 +141,25 @@ def test_commit_replaces_only_that_portfolio(tmp_path, monkeypatch):
     rows = list(csv.DictReader(open(tmp_path / "holdings.csv", encoding="utf-8")))
     assert [(r["portfolio"], r["symbol"]) for r in rows] == [("Keep", "AAA"), ("Brokerage", "NEW")]
     assert out["backup"] and (tmp_path / ".cache" / "backups").exists()
+
+
+def test_fidelity_history_month_first_dates_and_only_stock_trades():
+    text = """
+
+Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Commission ($),Fees ($),Accrued Interest ($),Amount ($),Cash Balance ($),Settlement Date
+05-06-2026,YOU BOUGHT APPLE INC (AAPL) (Cash),AAPL,APPLE INC,Cash,190.5,10,"","","",-1905,100,05-07-2026
+06/08/2026,YOU SOLD APPLE INC (AAPL) (Cash),AAPL,APPLE INC,Cash,200,-4,"","","",800,900,06/09/2026
+06-05-2026,REINVESTMENT VANGUARD S&P 500 ETF (VOO) (Cash),VOO,VANGUARD S&P 500 ETF,Cash,512.4,0.034,"","","",-17.42,49881.36,""
+06-05-2026,DIVIDEND RECEIVED VANGUARD S&P 500 ETF (VOO) (Cash),VOO,VANGUARD S&P 500 ETF,Cash,"",0,"","","",17.42,49898.78,""
+06-30-2026,REINVESTMENT FIDELITY GOVERNMENT MONEY MARKET (SPAXX) (Cash),SPAXX,FIDELITY GOVERNMENT MONEY MARKET,Cash,1,3.2,"","","",-3.2,1,""
+07-14-2026,YOU SOLD OPENING TRANSACTION CALL (XLU) (Cash), -XLU260814C46,CALL (XLU) AUG 14 26 $46,Cash,0.72,-1,0.65,0.02,"",71.33,1,07-15-2026
+07-15-2026,TRANSFERRED FROM VS X12345678 (MSFT) (Cash),MSFT,MICROSOFT CORP,Cash,"",25,"","","",0,1,""
+
+"The data and information in this spreadsheet is provided to you solely for your use."
+"""
+    r = parse_file(b(text), "History_for_Account_X12345678.csv")
+    assert r.portal == "fidelity_history"
+    assert [(x["date"], x["side"], x["symbol"], x["quantity"], x["price"]) for x in r.records] == [
+        ("2026-05-06", "BUY", "AAPL", 10, 190.5), ("2026-06-08", "SELL", "AAPL", 4, 200), ("2026-06-05", "BUY", "VOO", 0.034, 512.4),
+    ]
+    assert len(r.warnings) == 1 and r.warnings[0].startswith("MSFT: 25 shares") and "X12345678" not in r.warnings[0]

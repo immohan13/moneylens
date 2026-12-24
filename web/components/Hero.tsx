@@ -13,7 +13,7 @@ function FxChange({ label, value }: { label: string; value?: number | null }) {
   );
 }
 
-export function Hero({ value, generatedAt, usdInr, fxChange }: { value: number; generatedAt: string; usdInr: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
+export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value: number; generatedAt: string; usdInr: number; cds?: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
   return (
     <header className="relative mb-5 overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 px-6 py-6 text-white shadow-lg shadow-indigo-500/25">
       <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-white/10 blur-2xl" />
@@ -21,7 +21,12 @@ export function Hero({ value, generatedAt, usdInr, fxChange }: { value: number; 
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="text-xs font-semibold tracking-widest text-white/85 uppercase">Portfolio Tracker</div>
-          <div className="mt-1 text-4xl font-bold tracking-tight">{moneyBig(value)}</div>
+          <div className="mt-1 text-4xl font-bold tracking-tight">{moneyBig(value + cds)}</div>
+          {cds > 0 && (
+            <div className="mt-1 text-sm text-white/90">
+              Stocks, funds &amp; gold {moneyBig(value)} + CDs {moneyBig(cds)}
+            </div>
+          )}
           <div className="mt-1 text-sm text-white/90">
             Updated {ago(generatedAt)}
           </div>
