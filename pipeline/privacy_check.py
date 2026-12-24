@@ -25,7 +25,7 @@ from .config import ROOT
 
 PRIVATE_PATHS = re.compile(
     r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
-    r"|^web/public/data/|^web/out(-demo)?/|^\.cache/"
+    r"|^web/public/data/|^web/out(-demo|-test)?/|^\.cache/"
     # Broker exports, statements, keys and screenshots. Images are allowed only if the path says they show the demo.
     r"|^(?!.*\.example\.csv$).*\.(csv|xlsx?|pdf|ofx|qfx|pem|key|pfx)$"
     r"|^(?!.*demo).*\.(png|jpe?g|gif|webp|webm|mp4)$",

@@ -1,4 +1,5 @@
 import csv
+from datetime import date
 
 import pytest
 import yaml
@@ -115,3 +116,20 @@ def test_personal_save_keeps_cds_and_records_past_house_values(root):
     assert load()["home"]["value_history"] == [{"date": "2026-01-05", "value": 515000.0}]
     with pytest.raises(ManageError):
         manage.personal_save({"deposits": [{**cd, "open_date": ""}]}, root=root)
+
+
+def test_new_fund_price_is_dated_today_and_an_untouched_one_keeps_its_date(root):
+    fund = {"symbol": "TDF2050", "exchange": "FUND", "quantity": "567.8912", "cost_basis_usd": "9000", "price": "95"}
+    manage.holding_upsert("401k", fund, root=root)
+    path, today = root / "holdings.csv", date.today().isoformat()
+
+    def row():
+        return next(r for r in csv.DictReader(path.open(encoding="utf-8")) if r["symbol"] == "TDF2050")
+
+    assert (row()["price_date"], row()["quantity"]) == (today, "567.8912")
+    path.write_text(path.read_text(encoding="utf-8").replace(today, "2026-01-02"), encoding="utf-8")
+    original = {"portfolio": "401k", "exchange": "FUND", "symbol": "TDF2050"}
+    manage.holding_upsert("401k", {**fund, "quantity": "570"}, original, root=root)
+    assert row()["price_date"] == "2026-01-02"
+    manage.holding_upsert("401k", {**fund, "price": "97.5"}, original, root=root)
+    assert row()["price_date"] == today

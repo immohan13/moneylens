@@ -205,6 +205,13 @@ table.static tbody tr:hover { background: none; }
 .legend-head { font-weight: 500; }
 .legend-head .legend-pct { font-weight: 500; }
 @media (max-width: 700px) { .legend { columns: 1; } }
+@media (max-width: 480px) {
+  .legend.with-ret { min-width: 0; flex-basis: 100%; }
+  .legend.with-ret li { gap: 5px; font-size: 12px; }
+  .legend.with-ret .legend-label { min-width: 0; }
+  .legend.with-ret .legend-val { min-width: 56px; }
+  .legend.with-ret .legend-ret { min-width: 50px; font-size: 12px; }
+}
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; }

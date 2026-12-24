@@ -1,5 +1,5 @@
 import copy
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from pipeline.verify import check
 
@@ -35,6 +35,16 @@ RATE = _rate()
 
 def test_correct_numbers_pass():
     assert _problems() == []
+
+
+def test_old_or_undated_hand_entered_prices_are_reported():
+    def problems(price_date):
+        rows = [{**HOLDINGS[0], "price": "70", "price_date": price_date}]
+        return check({**_data(), "portfolio_returns": {"P": {"xirr_pct": RATE}}}, rows, TXNS, None, date.today()).problems
+
+    assert problems((date.today() - timedelta(days=10)).isoformat()) == []
+    assert "update it from your statement" in problems((date.today() - timedelta(days=60)).isoformat())[0]
+    assert "without a date" in problems("")[0]
 
 
 def test_each_kind_of_error_is_reported():

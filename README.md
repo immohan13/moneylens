@@ -107,6 +107,13 @@ Each company gets one LLM call (headline, sentiment, thesis-change flag, key poi
 
 `run.ps1` runs `pipeline.verify` after every refresh.
 
+The tests run before every push (`.githooks/pre-push`) and on GitHub for every push and pull request, and a failure stops the push or merge. They need no network and never read your files:
+
+- `tests/test_pipeline.py` builds the dashboard data for a made-up household (`tests/offline.py`) and compares it with answers worked out by hand.
+- `tests/test_pages.py` opens that dashboard in a real browser (Edge on Windows, Chrome elsewhere) and checks every tab: totals, charts, readable text in both themes, phone width, focus outlines, and no requests to other sites.
+
+When you fix a bug, add a test that fails without the fix.
+
 ## Credits
 
 The app is MIT-licensed. It bundles the [Inter](https://rsms.me/inter/) typeface under the [SIL Open Font License 1.1](web/public/licenses/Inter-OFL.txt).

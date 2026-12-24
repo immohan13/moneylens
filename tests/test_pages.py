@@ -1,0 +1,266 @@
+"""The real pages in a real browser. Each test guards something that was once broken or asked for."""
+
+import json
+import re
+
+import pytest
+
+from offline import TABS
+
+ALL_TABS = ["All", *TABS, "CDs", "Home", "Net worth"]
+
+
+def dollars(text: str) -> float:
+    m = re.search(r"([+-]?)\$([\d,]+(?:\.\d+)?)", text)
+    return float(m[2].replace(",", "")) * (-1 if m[1] == "-" else 1)
+
+
+def card(page, label: str):
+    """The value under a small caption, e.g. "Total gain/loss"."""
+    return page.locator(f"xpath=//main//div[translate(normalize-space(text()), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = '{label.lower()}']/following-sibling::div[1]").first
+
+
+def invested(data, tab=None):
+    return sum(h["value_usd"] for h in data["holdings"] if tab in (None, h["portfolio"]))
+
+
+def test_header(app):
+    page = app.open()
+    header = page.locator("header")
+    assert page.title() == "Money Lens"
+    assert "insights:" not in header.inner_text().lower()
+    rate = header.get_by_text("USD/INR 90.00")
+    assert int(rate.evaluate("e => getComputedStyle(e).fontWeight")) >= 700
+    assert "+0.50% 1D" in header.inner_text().replace("\n", " ") and "+12.50% 1Y" in header.inner_text().replace("\n", " ")
+    manage = header.get_by_role("link", name="Manage").bounding_box()
+    assert rate.bounding_box()["y"] > manage["y"] + manage["height"]  # below the buttons, on the right
+    assert rate.bounding_box()["x"] > 640
+    name, logo = header.get_by_text("Money Lens", exact=True), header.locator("svg").first
+    assert float(name.evaluate("e => parseFloat(getComputedStyle(e).fontSize)")) >= 0.7 * logo.bounding_box()["height"]
+
+
+def test_totals_agree_everywhere_and_include_cds(app):
+    page = app.open()
+    cd = app.data["networth"]["deposits"][0]
+    total = invested(app.data) + cd["value"]
+    assert dollars(page.locator("header .text-4xl").inner_text()) == round(total)
+    assert dollars(card(page, "Value").inner_text()) == round(total)
+    gain = sum(h["gain_usd"] for h in app.data["holdings"]) + cd["interest_earned"]
+    assert dollars(card(page, "Total gain/loss").inner_text()) == pytest.approx(gain, abs=0.02)
+    assert card(page, "Holdings").inner_text() == "7"  # 6 different holdings (one is on two tabs) and a CD
+    assert page.locator("main").inner_text().count(f"${round(total):,}") >= 4  # banner, card, chart and allocation
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_portfolio_tab_matches_its_holdings(app, tab):
+    page = app.open(tab=tab)
+    mine = [h for h in app.data["holdings"] if h["portfolio"] == tab]
+    assert dollars(card(page, "Value").inner_text()) == round(invested(app.data, tab))
+    assert dollars(card(page, "Day change").inner_text()) == pytest.approx(sum(h["day_change_usd"] for h in mine), abs=0.01)
+    assert dollars(card(page, "Total gain/loss").inner_text()) == pytest.approx(sum(h["gain_usd"] for h in mine), abs=0.01)
+    assert page.locator("tbody tr").count() == len(mine)
+    for h in mine:
+        assert page.locator("tbody tr", has_text=h["symbol"]).count() == 1
+
+
+def test_no_broken_values_or_repeated_axis_labels_on_any_tab(app):
+    page = app.open()
+    assert page.get_by_role("tab").all_inner_texts() == ALL_TABS
+    for tab in ALL_TABS:
+        page.get_by_role("tab", name=tab, exact=True).click()
+        text = page.locator("main").inner_text()
+        assert not re.search(r"\b(NaN|undefined|Infinity|null|Invalid Date)\b", text), tab
+        for chart in page.locator(".recharts-wrapper").all():
+            chart.locator(".recharts-yAxis-tick-labels text").first.wait_for()
+            labels = chart.locator(".recharts-yAxis-tick-labels text").all_text_contents()
+            assert len(labels) == len(set(labels)), (tab, labels)
+
+
+def _height(locator) -> float:
+    locator.wait_for(state="attached")
+    return locator.evaluate("e => e.getBBox().height")
+
+
+def test_retirement_chart_shows_growth_and_money_paid_in(app):
+    page = app.open(tab="Retirement")
+    text = page.locator("main").inner_text()
+    assert "Retirement balance" in text and "Paid in $4,450" in text and "estimated from SPY" in text
+    assert _height(page.locator(".recharts-area-curve")) > 40  # used to be a flat line
+    assert _height(page.locator(".recharts-line-curve")) > 10
+
+
+def test_home_tab_has_value_equity_and_interest_lines(app):
+    page = app.open(tab="Home")
+    page.locator(".recharts-wrapper path.recharts-curve").first.wait_for()
+    assert page.locator(".recharts-wrapper path.recharts-line-curve").count() == 3
+    text = page.locator("main").inner_text()
+    assert all(label in text for label in ("House value", "Equity you've paid in", "Interest paid"))
+    assert "$475,000" in text
+
+
+def test_cd_tab(app):
+    text = app.open(tab="CDs").locator("main").inner_text()
+    cd = app.data["networth"]["deposits"][0]
+    for v in (cd["value"], cd["interest_earned"], cd["maturity_value"]):
+        assert f"{v:,.2f}" in text
+
+
+def test_net_worth_lists_every_tab_and_adds_up(app):
+    page = app.open(tab="Net worth")
+    nw, assets = app.data["networth"], page.locator(".card", has=page.get_by_role("heading", name="Assets"))
+    for tab in TABS:
+        assert dollars(assets.locator("tr", has_text=re.compile(rf"^{tab}\d")).locator("td").last.inner_text()) == round(invested(app.data, tab))
+    total = invested(app.data) + nw["assets"]
+    assert dollars(card(page, "Total assets").inner_text()) == round(total)
+    assert dollars(card(page, "Net worth").inner_text()) == round(total - nw["liabilities"])
+    assert "₹" in card(page, "Net worth (INR)").inner_text() and "crore" in page.locator("main").inner_text()
+
+
+def test_net_worth_text_is_not_cut_off(app):
+    page = app.open(tab="Net worth")
+    page.locator("table").first.wait_for()
+    cut = page.evaluate("""() => [...document.querySelectorAll('main table *')]
+        .filter(e => getComputedStyle(e).overflow !== 'visible' && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)""")
+    assert cut == []
+
+
+def test_dividends_card_says_where_its_numbers_come_from(app):
+    page = app.open(tab="US Stocks")
+    box = page.get_by_label("Dividends")
+    assert "$34" in box.inner_text() and "from statements" in box.inner_text() and "Not in value or gain" in box.inner_text()
+    page.get_by_role("tab", name="India", exact=True).click()
+    assert "$11" in box.inner_text() and "estimated, before tax" in box.inner_text()
+    page.get_by_role("tab", name="Gold", exact=True).click()
+    assert box.count() == 0
+
+
+def test_open_page_picks_up_new_data_and_keeps_the_tab(app):
+    page = app.open(tab="Gold")
+    data = json.loads(json.dumps(app.data))
+    data["generated_at"] = "2099-01-01T00:00:00+00:00"
+    for h in data["holdings"]:
+        if h["symbol"] == "GOLD":
+            h["value_usd"] = 7777.0
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_function("document.querySelector('main').innerText.includes('$7,777')")
+    assert page.get_by_role("tab", name="Gold", exact=True).get_attribute("aria-selected") == "true"
+
+
+def test_filter_and_sort(app):
+    page = app.open()
+    page.get_by_placeholder("Filter symbol or name").fill("reliance")
+    assert page.locator("tbody tr").count() == 1
+    assert dollars(card(page, "Value").inner_text()) == round(150 * 2500 / 90)  # both tabs' shares together
+    page.get_by_placeholder("Filter symbol or name").fill("")
+    page.locator("th", has_text="Value").click()
+    first = page.locator("tbody tr").first.inner_text()
+    page.locator("th", has_text="Value").click()
+    assert "GOLD" in first and "INFY" in page.locator("tbody tr").first.inner_text()
+
+
+def test_company_page_opens_from_the_table(app):
+    page = app.open(tab="US Stocks")
+    page.locator("tbody tr", has_text="AAPL").click()
+    page.wait_for_url("**/company/**")
+    page.get_by_text("Apple Inc").first.wait_for()
+
+
+def test_focus_ring_shows_for_keyboard_only(app):
+    page = app.open()
+    outline = "() => getComputedStyle(document.activeElement).outlineStyle"
+    page.get_by_role("tab", name="India", exact=True).click()
+    assert page.evaluate(outline) == "none"
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate(outline) == "solid"
+
+
+def test_bundled_font_is_used(app):
+    page = app.open()
+    page.evaluate("document.fonts.ready")
+    loaded = page.evaluate("[...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)")
+    family = page.evaluate("getComputedStyle(document.body).fontFamily.split(',')[0].replace(/[\"']/g, '')")
+    assert family in [f.strip("\"'") for f in loaded]
+
+
+def test_theme_choice_is_remembered(app):
+    page = app.open()
+    page.get_by_role("button", name=re.compile("dark theme")).click()
+    page.reload()
+    page.wait_for_selector("[role=tab]")
+    assert page.evaluate("document.documentElement.classList.contains('dark')")
+
+
+# Smallest contrast ratio per text element, against the worst color behind it (gradients count every stop).
+CONTRAST = r"""() => {
+  const parse = s => { const c = document.createElement('canvas').getContext('2d', {willReadFrequently: true}); c.fillStyle = s; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (a, b) => [0, 1, 2].map(i => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const lum = c => { const [r, g, b] = c.slice(0, 3).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const behind = e => {
+    const layers = [];
+    for (; e; e = e.parentElement) {
+      const s = getComputedStyle(e), stops = s.backgroundImage.includes('gradient') ? s.backgroundImage.match(/(rgba?|oklch|oklab|lab|color)\([^()]*\)/g).map(parse) : [];
+      const layer = stops.length ? stops : [parse(s.backgroundColor)];
+      if (layer.some(c => c[3] > 0)) layers.push(layer);
+      if (layer.every(c => c[3] === 1)) break;
+    }
+    let colors = [[255, 255, 255, 1]];
+    for (const layer of layers.reverse()) colors = layer.flatMap(c => colors.map(b => over(c, b)));
+    return colors;
+  };
+  const bad = new Map();
+  for (const e of document.querySelectorAll('body *')) {
+    const text = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
+    if (!text || !e.checkVisibility({opacityProperty: true, visibilityProperty: true}) || e.closest('svg, script, style, option, :disabled')) continue;
+    const s = getComputedStyle(e), size = parseFloat(s.fontSize), large = size >= 24 || (size >= 18.66 && +s.fontWeight >= 700);
+    const worst = Math.min(...behind(e).map(b => ratio(over(parse(s.color), b), b)));
+    if (worst < (large ? 3 : 4.5)) bad.set(text.slice(0, 40), +worst.toFixed(2));
+  }
+  return [...bad];
+}"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_text_is_readable(app, theme):
+    page = app.open()
+    if theme == "dark":
+        page.get_by_role("button", name=re.compile("dark theme")).click()
+    page.add_style_tag(content="*, *::before, *::after { transition: none !important; animation: none !important; }")
+    for tab in ALL_TABS:
+        page.get_by_role("tab", name=tab, exact=True).click()
+        assert page.evaluate(CONTRAST) == [], tab
+    for path in ("/manage/", "/import/"):
+        app.open(path)
+        page.get_by_role("heading").first.wait_for()
+        page.wait_for_timeout(400)
+        assert page.evaluate(CONTRAST) == [], path
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_page_never_scrolls_sideways(app, width):
+    page = app.open()
+    page.set_viewport_size({"width": width, "height": 800})
+    for tab in ALL_TABS:
+        page.get_by_role("tab", name=tab, exact=True).click()
+        assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0, tab
+
+
+def test_manage_page_saves_an_edit_without_rounding(app):
+    page = app.open("/manage/")
+    for tab in TABS:
+        page.get_by_role("button", name=re.compile(f"^{tab}")).first.wait_for()
+    result = page.evaluate("""async () => {
+        const headers = {'Content-Type': 'application/json', 'X-MoneyLens': '1'};
+        const holding = {symbol: 'MSFT', exchange: 'US', name: 'Microsoft Corp', quantity: '1234.5678', cost_basis_usd: '98765.43'};
+        const r = await fetch('/api/manage', {method: 'POST', headers, body: JSON.stringify({action: 'holding.upsert', portfolio: 'US Stocks', holding, original: {portfolio: 'US Stocks', exchange: 'US', symbol: 'MSFT'}})});
+        return [r.status, await r.text()];
+    }""")
+    assert result[0] == 200, result[1]
+    assert ",1234.5678,,98765.43," in (app.home / "holdings.csv").read_text(encoding="utf-8")
+
+
+def test_import_page_opens(app):
+    page = app.open("/import/")
+    page.get_by_role("heading").first.wait_for()
+    assert "Zerodha" in page.locator("main").inner_text()

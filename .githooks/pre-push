@@ -1,9 +1,14 @@
 #!/bin/sh
-# Re-checks the commits about to leave this machine.
+# Re-checks the commits about to leave this machine for personal data, then runs every test (about a minute).
 cd "$(git rev-parse --show-toplevel)" || exit 1
 for py in .venv/Scripts/python.exe .venv/bin/python python3 python; do
   if [ -x "$py" ] || command -v "$py" >/dev/null 2>&1; then
-    exec "$py" -m pipeline.privacy_check --outgoing
+    "$py" -m pipeline.privacy_check --outgoing || exit 1
+    # Git's own variables would point the tests' git commands at this repository's internals.
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    REQUIRE_UI=1 "$py" -m pytest -q tests && exit 0
+    echo "pre-push: tests failed, so nothing was pushed" >&2
+    exit 1
   fi
 done
 echo "pre-push: Python not found; privacy check could not run" >&2

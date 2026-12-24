@@ -1,0 +1,79 @@
+"""The whole pipeline on a made-up household (tests/offline.py), checked against answers worked out by hand."""
+
+import subprocess
+import sys
+
+import pytest
+
+from conftest import ROOT
+from offline import TABS
+
+FX = 90
+
+
+@pytest.fixture(scope="module")
+def rows(world):
+    return {(h["portfolio"], h["symbol"]): h for h in world.data["holdings"]}
+
+
+def test_every_holding_is_on_its_own_tab_in_the_saved_order(world, rows):
+    assert world.data["portfolios"] == TABS
+    assert set(rows) == {("US Stocks", "AAPL"), ("US Stocks", "MSFT"), ("India", "RELIANCE"), ("India", "INFY"), ("Parents", "RELIANCE"), ("Retirement", "PLAN-2050"), ("Gold", "GOLD")}
+
+
+def test_values_costs_and_day_changes(rows):
+    expected = {  # value, cost, day change
+        ("US Stocks", "AAPL"): (4000, 2000, 40),  # 20 left of 30 after a sale, at average cost
+        ("US Stocks", "MSFT"): (2000, 1500, -20),
+        ("India", "RELIANCE"): (100 * 2500 / FX, 100 * 2000 / FX, 100 * 25 / FX),
+        ("Parents", "RELIANCE"): (50 * 2500 / FX, 50 * 2600 / FX, 50 * 25 / FX),  # same stock, own cost
+        ("Gold", "GOLD"): (6000, 5000, 60),
+    }
+    for key, want in expected.items():
+        h = rows[key]
+        assert (h["value_usd"], h["cost_usd"], h["day_change_usd"]) == pytest.approx(want), key
+
+
+def test_stock_with_one_day_of_history_still_has_a_value(rows):
+    h = rows["India", "INFY"]
+    assert (h["value_usd"], h["day_change_usd"], h["change_1y_pct"]) == (pytest.approx(10 * 1500 / FX), 0, None)
+
+
+def test_fund_price_moves_on_from_the_day_it_was_typed_in(world, rows):
+    h = rows["Retirement", "PLAN-2050"]
+    assert h["price"] > 51  # typed in as 50 a month ago; its benchmark has risen since
+    assert h["day_change_pct"] == pytest.approx((120 / 118 - 1) * 100)
+    values = [p["value"] for p in world.data["value_history"]["Retirement"]]
+    assert max(values) - min(values) > values[-1] * 0.1  # used to be a flat line
+
+
+def test_contribution_balance_starts_at_what_was_paid_in_and_ends_at_todays_value(world, rows):
+    points = world.data["balance_history"]["Retirement"]
+    assert list(world.data["balance_history"]) == ["Retirement"]
+    assert points[0]["paid"] == 4000 and points[0]["value"] == pytest.approx(4000, rel=0.03)
+    assert points[-1]["paid"] == 4450 and points[-1]["value"] == pytest.approx(rows["Retirement", "PLAN-2050"]["value_usd"], abs=0.1)
+
+
+def test_returns_need_purchase_dates_for_the_whole_tab(world, rows):
+    assert rows["US Stocks", "AAPL"]["xirr_pct"] > 0 and rows["US Stocks", "MSFT"]["xirr_pct"] is None
+    returns = world.data["portfolio_returns"]
+    assert returns["US Stocks"]["xirr_pct"] is None and returns["Retirement"]["xirr_pct"] > 0
+
+
+def test_dividends_are_reported_but_never_added_to_value_or_gain(world, rows):
+    d = world.data["dividends"]
+    assert (d["US Stocks"]["received"], d["US Stocks"]["withheld"], d["US Stocks"]["recorded"]) == (34, 6, True)  # from statements, after tax
+    assert (d["India"]["received"], d["India"]["recorded"]) == (pytest.approx(100 * 10 / FX, abs=0.01), False)  # rupees converted
+    assert d["Parents"]["received"] == pytest.approx(50 * 10 / FX, abs=0.01)
+    assert d["All"]["received"] == pytest.approx(34 + 150 * 10 / FX, abs=0.02)
+    assert rows["US Stocks", "AAPL"]["gain_usd"] == pytest.approx(2000)
+
+
+def test_exchange_rate_changes(world):
+    assert world.data["usd_inr"] == 90
+    assert (world.data["usd_inr_change"]["day_pct"], world.data["usd_inr_change"]["year_pct"]) == (pytest.approx(0.5), pytest.approx(12.5))
+
+
+def test_independent_check_agrees_with_the_pipeline(world):
+    run = subprocess.run([sys.executable, "-m", "pipeline.verify"], cwd=ROOT, env=world.env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr

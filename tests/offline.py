@@ -1,0 +1,118 @@
+"""A made-up household and market, so the whole pipeline can run offline with known answers.
+
+Run as a script (`python tests/offline.py <home> <out> <cache>`) it builds the dashboard data with every network call replaced.
+"""
+
+import json
+import os
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+TODAY = date.today()
+
+
+def ago(days: int) -> str:
+    return (TODAY - timedelta(days=days)).isoformat()
+
+
+# Yahoo ticker -> (price a year ago, previous close, last price). None: only the last price exists (new or tiny listing).
+MARKET = {
+    "AAPL": (100, 198, 200),
+    "MSFT": (500, 404, 400),
+    "RELIANCE.NS": (2000, 2475, 2500),
+    "INFY.NS": (None, None, 1500),
+    "GC=F": (2000, 2970, 3000),
+    "SPY": (100, 118, 120),
+    "INR=X": (80, 90 / 1.005, 90),
+}
+DIVIDENDS = {"RELIANCE.NS": {ago(100): 10.0}}
+TABS = ["US Stocks", "India", "Parents", "Retirement", "Gold"]
+
+FILES = {
+    "holdings.csv": f"""portfolio,symbol,exchange,name,quantity,avg_cost,cost_basis_usd,type,yf_symbol,price,prev_close,price_date,news_query,contrib_start,proxy
+Gold,GOLD,COMMODITY,Gold (1 oz bars),2,2500,,commodity,GC=F,,,,,,
+US Stocks,AAPL,US,Apple Inc,20,,2000,,,,,,,,
+US Stocks,MSFT,US,Microsoft Corp,5,,1500,,,,,,,,
+India,RELIANCE,NSE,Reliance Industries Ltd,100,2000,,,,,,,,,
+India,INFY,NSE,Infosys Ltd,10,1000,,,,,,,,,
+Parents,RELIANCE,NSE,Reliance Industries Ltd,50,2600,,,,,,,,,
+Retirement,PLAN-2050,FUND,Target Date 2050 Trust with a fairly long name,110,,4450,fund,,50,,{ago(30)},,,SPY
+""",
+    "transactions.csv": f"""Portfolio,Asset Name,Ticker,Type,Date,Shares,Price Per Share (USD),Total Cost (USD),Currency
+US Stocks,Apple Inc,NASDAQ:AAPL,BUY,{ago(400)},30,100,3000,USD
+US Stocks,Apple Inc,NASDAQ:AAPL,SELL,{ago(200)},10,150,1500,USD
+Retirement,Target Date 2050 Trust,FUND:PLAN-2050,BUY,{ago(300)},100,40,4000,USD
+Retirement,Target Date 2050 Trust,FUND:PLAN-2050,BUY,{ago(100)},10,45,450,USD
+""",
+    "dividends.csv": f"Portfolio,Symbol,Date,Amount (USD),Withheld (USD)\nUS Stocks,AAPL,{ago(30)},40,6\n",
+    "portfolios.json": json.dumps(TABS),
+    "personal.yaml": f"""home:
+  name: Home
+  purchase_price: 500000
+  purchase_date: {ago(500)}
+  down_payment: 100000
+  estimates:
+    - {{source: Redfin, value: 480000, as_of: {ago(5)}}}
+    - {{source: Zillow, value: 470000, as_of: {ago(5)}}}
+  monthly_costs: {{hoa: 300}}
+vehicles:
+  - {{name: 2024 Family Sedan 2.5 S AWD Premium, purchase_price: 30000, purchase_date: {ago(365)}, loan: car}}
+loans:
+  - {{id: mortgage, name: Mortgage, secures: home, original_amount: 400000, rate_pct: 6.0, term_months: 360, first_payment: {ago(450)}, payment: 2398.20, balance: 393500, balance_as_of: {ago(5)}}}
+  - {{id: car, name: Car loan, secures: vehicle, original_amount: 20000, rate_pct: 4.0, term_months: 60, first_payment: {ago(330)}, payment: 368.33, balance: 16500, balance_as_of: {ago(5)}}}
+deposits:
+  - {{name: Sample certificate, amount: 10000, rate_pct: 4.0, term_months: 24, open_date: {ago(365)}, compounding: monthly}}
+""",
+}
+
+
+def write_home(home: Path) -> None:
+    home.mkdir(parents=True, exist_ok=True)
+    for name, text in FILES.items():
+        (home / name).write_text(text, encoding="utf-8")
+
+
+def _download(symbols, period="1y", actions=False, **_):
+    """Stand-in for yfinance.download: straight-line prices ending on the last weekday before today."""
+    import numpy as np
+    import pandas as pd
+
+    symbols = [symbols] if isinstance(symbols, str) else list(symbols)
+    end = pd.Timestamp(TODAY) - pd.offsets.BDay(1)
+    days = pd.bdate_range(end - pd.DateOffset(years=int(period[0])), end)
+    table = {}
+    for s in symbols:
+        first, prev, last = MARKET[s]
+        prices = np.full(len(days), np.nan) if first is None else np.append(np.linspace(first, prev, len(days) - 1), last)
+        prices[-1] = last
+        table["Close", s] = table["Adj Close", s] = prices
+        if actions:
+            paid = {np.datetime64(pd.offsets.BDay().rollback(pd.Timestamp(d)), "ns"): v for d, v in DIVIDENDS.get(s, {}).items()}
+            table["Dividends", s] = [paid.get(np.datetime64(d, "ns"), 0.0) for d in days]
+    return pd.DataFrame(table, index=days)
+
+
+def main(home: str, out: str, cache: str) -> int:
+    os.environ.update(MONEYLENS_HOME=home, MONEYLENS_OUT=out)
+    from pipeline import config
+
+    config.CACHE = Path(cache)
+    import requests
+    import yfinance as yf
+
+    from pipeline import build
+
+    def offline(*args, **kwargs):
+        raise AssertionError(f"unexpected network call: {args[1:3]}")
+
+    requests.Session.request = offline
+    yf.download = _download
+    build.find_documents = lambda h: ([], [], [])
+    build.fetch_news = lambda h: []
+    return build.main(["--no-docs", "--no-ai"])
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    sys.exit(main(*sys.argv[1:]))

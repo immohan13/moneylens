@@ -6,6 +6,7 @@ node_modules/
 web/.next/
 web/out/
 web/out-demo/
+web/out-test/
 *.pem
 *.key
 *.pfx
