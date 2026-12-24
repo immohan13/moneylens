@@ -230,7 +230,9 @@ def test_text_is_readable(app, theme):
     for tab in ALL_TABS:
         page.get_by_role("tab", name=tab, exact=True).click()
         assert page.evaluate(CONTRAST) == [], tab
-    for path in ("/manage/", "/import/"):
+    for path in ("/manage/", "/import/", "/account/", "/signin/"):
+        if path == "/signin/":
+            app.context.clear_cookies()
         app.open(path)
         page.get_by_role("heading").first.wait_for()
         page.wait_for_timeout(400)
@@ -264,3 +266,56 @@ def test_import_page_opens(app):
     page = app.open("/import/")
     page.get_by_role("heading").first.wait_for()
     assert "Zerodha" in page.locator("main").inner_text()
+
+
+def test_sign_out_and_back_in(app):
+    page = app.open(tab="Gold")
+    page.evaluate("localStorage.setItem('zerodha-accounts', 'ZX9876')")
+    page.get_by_role("button", name="Account: owner@example.com").click()
+    page.get_by_role("button", name="Sign out").click()
+    page.wait_for_url("**/signin/")
+    assert page.evaluate("localStorage.getItem('zerodha-accounts')") is None  # nothing left for the next person
+    page.go_back()
+    assert "$" not in page.locator("body").inner_text()
+    page.goto(app.url)
+    page.wait_for_url("**/signin/**")
+    assert "$" not in page.locator("main").inner_text()
+
+    page.get_by_label("Email").fill("owner@example.com")
+    page.get_by_label("Password", exact=True).fill("not my password")
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("alert").filter(has_text="Wrong email or password").wait_for()
+    page.get_by_label("Password", exact=True).fill("violet kettle orbit")
+    page.get_by_role("button", name="Sign in").click()
+    page.wait_for_selector("[role=tab]")
+    assert dollars(card(page, "Value").inner_text()) > 0
+    app.problems[:] = [p for p in app.problems if "401" not in p]  # the browser logs the wrong password
+
+
+def test_new_person_signs_up_to_an_empty_dashboard(app):
+    app.context.clear_cookies()
+    page = app.open("/manage/")
+    assert "/signin/?next=" in page.url
+    app.open("/signin/")
+    page.get_by_role("button", name="Create an account").click()
+    page.get_by_label("Name").fill("Nina New")
+    page.get_by_label("Email").fill("nina@example.com")
+    page.get_by_label("Password", exact=True).fill("maple ladder forty")
+    page.get_by_role("button", name="Create account").click()
+    page.get_by_role("heading", name="Welcome").wait_for()
+    text = page.locator("main").inner_text()
+    assert "$" not in text and not any(tab in text for tab in TABS)
+    page.get_by_role("link", name="Add holdings by hand").click()
+    page.wait_for_url("**/manage/")
+    page.get_by_text("Create your first portfolio").wait_for()  # its examples include "India" and "Gold"
+    assert not any(tab in page.locator("main").inner_text() for tab in ("US Stocks", "Parents", "Retirement"))
+    app.problems[:] = [p for p in app.problems if "404" not in p]  # no data yet
+
+
+def test_sign_in_page_on_a_phone(app):
+    app.context.clear_cookies()
+    page = app.open("/signin/")
+    page.set_viewport_size({"width": 360, "height": 740})
+    page.get_by_role("button", name="Sign in").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
+    assert page.get_by_role("button", name="Continue with Google").count() == 0  # not set up here

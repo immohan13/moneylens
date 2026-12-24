@@ -21,4 +21,5 @@ taste.yaml
 portfolios.json
 accounts.json
 accounts.json.tmp
+users/
 dividends.csv

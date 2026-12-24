@@ -55,6 +55,13 @@ if (-not $ServeOnly) {
         if ($LASTEXITCODE -ne 0) { throw "next build failed" }
     } finally { Pop-Location }
 
+    if (Test-Path users\accounts.db) {
+        $accountArgs = @("refresh")
+        if ($Quick) { $accountArgs += "--no-docs" }
+        .\.venv\Scripts\python -m pipeline.accounts @accountArgs
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Some other accounts weren't refreshed; yours is fine." }
+    }
+
     if ($Demo -or (Test-Path .cache\demo\site)) {
         .\.venv\Scripts\python -m pipeline.demo
         if ($LASTEXITCODE -ne 0) { Write-Warning "The demo wasn't updated; your own dashboard is fine." }

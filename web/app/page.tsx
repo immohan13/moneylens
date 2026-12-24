@@ -7,6 +7,7 @@ import { Briefing } from "@/components/Briefing";
 import { Donut, type Slice } from "@/components/Donut";
 import { Heatmap } from "@/components/Heatmap";
 import { Hero, StatRow } from "@/components/Hero";
+import { Welcome } from "@/components/Welcome";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BalanceChart, ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
@@ -101,10 +102,11 @@ export default function Home() {
     return t;
   }, [rows]);
 
+  if (error?.includes("HTTP 404")) return <Welcome />;
   if (error)
     return (
       <div className="card">
-        Couldn&apos;t load data ({error}). If the dashboard server stopped, start it with <code>.\run.ps1 -ServeOnly</code>; if there&apos;s no data yet, run <code>.\run.ps1</code>.
+        Couldn&apos;t load data ({error}). If the dashboard server stopped, start it with <code>.\run.ps1 -ServeOnly</code>.
       </div>
     );
   if (!data) return <p className="muted">Loading…</p>;

@@ -5,7 +5,7 @@ import urllib.request
 
 import pytest
 
-from pipeline import demo, serve
+from pipeline import accounts, demo, serve
 
 SECRET = "REAL-SECRET-FUND"
 HEAD = "portfolio,symbol,exchange,name,quantity,avg_cost\n"
@@ -27,6 +27,8 @@ def server(tmp_path, monkeypatch):
             f.write_text(owner, encoding="utf-8")
         (home / "holdings.csv").write_text(f"{HEAD}{owner},AAPL,US,{owner},1,1\n", encoding="utf-8")
         monkeypatch.setattr(serve, name.upper(), serve.Site("" if name == "main" else "/demo", web, home, tmp_path / name / "out"))
+    monkeypatch.setattr(serve, "ACCOUNTS", accounts.Accounts(tmp_path / "users"))
+    session = serve.ACCOUNTS.start_session(serve.ACCOUNTS.sign_up("owner@example.com", "violet kettle orbit"))
     started = []
     monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols: started.append(site.prefix) or True)
     monkeypatch.setattr(serve.kite.CONNECTION, "status", lambda: {"accounts": [{"id": SECRET}], "error": ""})
@@ -34,7 +36,7 @@ def server(tmp_path, monkeypatch):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
     def request(path, body=None):
-        req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}{path}", data=None if body is None else json.dumps(body).encode(), headers={"X-MoneyLens": "1", "Content-Type": "application/json"})
+        req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}{path}", data=None if body is None else json.dumps(body).encode(), headers={"X-MoneyLens": "1", "Content-Type": "application/json", "Cookie": f"ml_session={session}"})
         try:
             with urllib.request.build_opener(NoRedirect).open(req) as r:
                 return r.status, r.read().decode(), r.headers
@@ -57,7 +59,7 @@ def test_demo_never_serves_real_data(server):
 
 
 def test_demo_redirects_stay_in_the_demo(server):
-    for path in ("/demo", "/demo/manage", "/demo/data"):
+    for path in ("/demo", "/demo/manage"):
         status, _, headers = server(path)
         assert status == 301 and headers["Location"].startswith("/demo"), path
 

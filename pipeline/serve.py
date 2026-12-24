@@ -1,6 +1,16 @@
-"""Serve the built dashboard and the local import API: python -m pipeline.serve [--port 3000]
+"""Serve the built dashboard and the local API: python -m pipeline.serve [--port 3000]
+
+Everyone signs in (see pipeline.accounts). Without a session, pages redirect to /signin/ and data and API calls answer 401;
+with one, they all act on the signed-in person's own files only.
 
 API (localhost only; requests need the X-MoneyLens: 1 header):
+  GET  /api/auth/me                                                                    -> who is signed in, sign-in options
+  POST /api/auth/signup     {email, password, name?, next?}                            -> create an account and sign in
+  POST /api/auth/signin     {email, password, next?}                                   -> sign in
+  POST /api/auth/signout    {everywhere?}                                              -> end this session, or all of them
+  POST /api/auth/password   {current?, new}                                            -> change or add a password
+  POST /api/auth/google     {next?, link?}                                             -> Google sign-in URL
+  GET  /callback/google                                                                -> Google sign-in redirect
   POST /api/import/preview  {filename, data(base64), portal?, kind?, mapping?}        -> parsed preview
   POST /api/import/commit   {filename, data(base64), portal?, kind?, mapping?, portfolio} -> writes CSVs, starts refresh
   GET  /api/manage/state                                                               -> portfolios, holdings, transactions, personal
@@ -17,12 +27,12 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
   GET  /callback/kite                                                                  -> Zerodha sign-in redirect (checked by OAuth state)
 
 /demo serves a separate copy with sample data (see pipeline.demo). The same API under /demo/api works on the demo's own
-files only; Zerodha sign-in is turned off there.
+files only and needs no sign-in; Zerodha is turned off there.
 """
 
 import argparse
 import json
-import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,14 +40,20 @@ import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
+from http.cookies import CookieError, SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import demo, importer, kite, manage
+from .accounts import ACCOUNTS, SESSION_DAYS, AccountError
 from .config import OUT, ROOT
+from .google_login import GOOGLE, GoogleError
 
 MAX_BODY = 22 * 1024 * 1024  # 15 MB file, base64-encoded
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"}
+SESSION_COOKIE, OAUTH_COOKIE = "ml_session", "ml_oauth"
+DATA_FILE = re.compile(r"/data/(portfolio|companies/[A-Za-z0-9_-]+)\.json")
+SAFE_NEXT = re.compile(r"/(?!/)[A-Za-z0-9/_?=&%.-]*")
 
 JOB_LOCK = threading.Lock()
 
@@ -51,11 +67,41 @@ class Site:
     home: Path
     out: Path
     env: dict[str, str] | None = None
+    data: Path | None = None  # published data; web/data unless set
+    broker: kite.Connection | None = None
     job: dict = field(default_factory=lambda: {"state": "idle", "message": "", "started": None, "finished": None, "pending": []})
 
 
-MAIN = Site("", ROOT / "web" / "out", ROOT, OUT)
+MAIN = Site("", ROOT / "web" / "out", ROOT, OUT)  # the owner's
 DEMO = Site(demo.BASE_PATH, demo.SITE, demo.HOME, demo.DATA, demo.env())
+PEOPLE: dict[str, Site] = {}  # everyone else's, by account id
+
+
+def site_for(user: dict) -> Site:
+    if user["owner"]:
+        return MAIN
+    with JOB_LOCK:
+        if user["id"] not in PEOPLE:
+            home = ACCOUNTS.home(user)
+            PEOPLE[user["id"]] = Site("", MAIN.web, home, ACCOUNTS.build_dir(user), ACCOUNTS.env(user), ACCOUNTS.data_dir(user), kite.Connection(home / "accounts.json"))
+        return PEOPLE[user["id"]]
+
+
+def _broker(site: Site) -> kite.Connection:
+    return site.broker or kite.CONNECTION
+
+
+_PAGES: dict[Path, tuple[int, set[str]]] = {}
+
+
+def _pages(web: Path) -> set[str]:
+    """Every file of the built app except its data folder. Only these exact names are ever served."""
+    index = web / "index.html"
+    built = index.stat().st_mtime_ns if index.exists() else 0
+    if web not in _PAGES or _PAGES[web][0] != built:
+        names = (p.relative_to(web).as_posix() for p in web.rglob("*") if p.is_file())
+        _PAGES[web] = (built, {n for n in names if n.split("/")[0].lower() != "data"})
+    return _PAGES[web][1]
 
 
 def _start_refresh(site: Site, symbols: list[str]) -> bool:
@@ -76,7 +122,7 @@ def _refresh(site: Site, symbols: list[str]) -> None:
         proc = subprocess.run(cmd, cwd=ROOT, env=site.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
         if proc.returncode != 0:
             raise RuntimeError((proc.stderr or proc.stdout)[-600:])
-        target = site.web / "data"
+        target = site.data or site.web / "data"
         if target.exists():
             shutil.rmtree(target)
         shutil.copytree(site.out, target)
@@ -90,14 +136,104 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):  # noqa: A002
         pass
 
-    def _json(self, code: int, obj) -> None:
+    def _json(self, code: int, obj, *cookies: str) -> None:
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for c in cookies:
+            self.send_header("Set-Cookie", c)
         self.end_headers()
         self.wfile.write(body)
+
+    def _redirect(self, location: str, *cookies: str) -> None:
+        self.send_response(303)
+        self.send_header("Location", location)
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        for c in cookies:
+            self.send_header("Set-Cookie", c)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        super().end_headers()
+
+    # ---------- who is asking ----------
+
+    def _cookie(self, name: str) -> str:
+        try:
+            jar = SimpleCookie(self.headers.get("Cookie") or "")
+        except CookieError:
+            return ""
+        return jar[name].value if name in jar else ""
+
+    @staticmethod
+    def _set_cookie(name: str, value: str, seconds: int) -> str:
+        # Lax, not Strict: the browser must send it on the redirect back from Google.
+        return f"{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}"
+
+    @property
+    def user(self) -> dict | None:
+        return ACCOUNTS.session_user(self._cookie(SESSION_COOKIE))
+
+    def _sign_in(self, user: dict) -> str:
+        """Start a session and return its cookie. Any session this browser already had ends."""
+        ACCOUNTS.end_session(self._cookie(SESSION_COOKIE))
+        return self._set_cookie(SESSION_COOKIE, ACCOUNTS.start_session(user), SESSION_DAYS * 86400)
+
+    def _me(self) -> dict:
+        user = self.user
+        shown = user and {"email": user["email"], "name": user["name"], "owner": bool(user["owner"]), "password": bool(user["password"]), "google": bool(user["google_sub"])}
+        return {"user": shown, "google": GOOGLE.configured, "first": not ACCOUNTS.any()}
+
+    def _auth_post(self, action: str, payload: dict) -> None:
+        next_path = str(payload.get("next") or "/")
+        next_path = next_path if SAFE_NEXT.fullmatch(next_path) else "/"
+        try:
+            if action in ("signup", "signin"):
+                email, password = payload.get("email"), payload.get("password")
+                user = ACCOUNTS.sign_up(email, password, payload.get("name")) if action == "signup" else ACCOUNTS.sign_in(email, password)
+                return self._json(200, {"next": next_path}, self._sign_in(user))
+            if action == "signout":
+                ACCOUNTS.end_session(self._cookie(SESSION_COOKIE), payload.get("everywhere") is True)
+                return self._json(200, {"ok": True}, self._set_cookie(SESSION_COOKIE, "", 0))
+            user = self.user
+            if action == "google":
+                link = payload.get("link") is True
+                if link and not user:
+                    return self._json(401, {"error": "Sign in first"})
+                url, state = GOOGLE.start(f"http://127.0.0.1:{self.server.server_address[1]}/callback/google", next_path, user["id"] if link else None)
+                return self._json(200, {"url": url}, self._set_cookie(OAUTH_COOKIE, state, 600))
+            if action == "password":
+                if not user:
+                    return self._json(401, {"error": "Sign in first"})
+                ACCOUNTS.change_password(user, payload.get("current"), payload.get("new"))
+                return self._json(200, {"ok": True}, self._sign_in(user))
+        except AccountError as e:
+            return self._json(e.status, {"error": str(e)})
+        except GoogleError:
+            return self._json(400, {"error": "Google sign-in isn't available right now"})
+        return self._json(404, {"error": "not found"})
+
+    def _google_callback(self) -> None:
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
+        done = self._set_cookie(OAUTH_COOKIE, "", 0)
+        current = self.user
+        try:
+            identity, started = GOOGLE.finish(query, self._cookie(OAUTH_COOKIE))
+            if started["link"] and (not current or current["id"] != started["link"]):
+                raise GoogleError("google-expired")
+            user = ACCOUNTS.google(identity["sub"], identity["email"], identity["name"], current if started["link"] else None)
+        except (GoogleError, AccountError) as e:
+            code = str(e) if re.fullmatch("[a-z-]+", str(e)) else "google-failed"
+            return self._redirect(f"/{'account' if current else 'signin'}/?error={code}", done)
+        if started["link"]:
+            return self._redirect("/account/?connected=google", done)
+        return self._redirect(started["next"], done, self._sign_in(user))
 
     def _api_allowed(self) -> bool:
         # Host check blocks DNS-rebinding; the custom header forces a CORS preflight that we never approve,
@@ -109,28 +245,72 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     @property
-    def site(self) -> Site:
+    def in_demo(self) -> bool:
         path = self.path.partition("?")[0]
-        return DEMO if path == DEMO.prefix or path.startswith(DEMO.prefix + "/") else MAIN
+        return path == DEMO.prefix or path.startswith(DEMO.prefix + "/")
+
+    @property
+    def site(self) -> Site | None:
+        """The demo under /demo, otherwise the signed-in person's own copy; None when nobody is signed in."""
+        if self.in_demo:
+            return DEMO
+        user = self.user
+        return site_for(user) if user else None
 
     @property
     def route(self) -> str:
         """Request path within the site, e.g. /demo/api/status -> /api/status."""
-        return self.path.removeprefix(self.site.prefix) or "/"
+        return (self.path.removeprefix(DEMO.prefix) if self.in_demo else self.path) or "/"
 
     def translate_path(self, path):
-        # self.path keeps its prefix, so directory redirects ("/demo/manage" -> "/demo/manage/") stay inside the demo.
-        self.directory = str(self.site.web)
-        path = path.removeprefix(self.site.prefix) or "/"
+        """The file for a request, or a name that doesn't exist.
+
+        Requests are matched against the list of built files, never turned into a path, so no spelling of a URL can reach
+        a data folder or anything outside the app. self.path keeps its prefix, so the base class's folder redirects
+        ("/demo/manage" -> "/demo/manage/") stay inside the demo.
+        """
+        web = DEMO.web if self.in_demo else MAIN.web
+        missing = str(web / "__missing__")
+        route = urllib.parse.unquote(self.route.partition("?")[0])
+        if DATA_FILE.fullmatch(route):
+            site = self.site
+            return str((site.data or site.web / "data") / route.removeprefix("/data/")) if site else missing
+        pages, name = _pages(web), route.strip("/")
+        if name in pages and not route.endswith("/"):
+            return str(web / name)
+        if (f"{name}/index.html" if name else "index.html") in pages:
+            return str(web / name)
         # Next.js requests prefetch segments as "__next.a.b.txt" but the static export writes "__next.a/b.txt".
-        fs = super().translate_path(path)
-        head, _, name = fs.replace("\\", "/").rpartition("/")
-        if name.startswith("__next.") and name.endswith(".txt") and not os.path.exists(fs):
-            parts = name[: -len(".txt")].split(".")
-            alt = os.path.join(head, "__next." + "/".join(parts[1:]) + ".txt")
-            if os.path.isfile(alt):
-                return alt
-        return fs
+        head, _, last = name.rpartition("/")
+        if last.startswith("__next.") and last.endswith(".txt"):
+            alt = f"{head}/__next.{last[len('__next.') : -len('.txt')].replace('.', '/')}.txt".lstrip("/")
+            if alt in pages:
+                return str(web / alt)
+        return missing
+
+    def send_head(self):
+        """Every GET and HEAD of a page or data file comes through here, so this is where sessions are required."""
+        path = self.path.partition("?")[0]
+        data = self.route.startswith("/data/")
+        page = path.endswith((".html", "/")) or "." not in path.rpartition("/")[2]
+        if not self.in_demo:
+            if (self.headers.get("Host") or "").rsplit(":", 1)[0] == "localhost":
+                # One address for everything: cookies set for "localhost" aren't sent to 127.0.0.1, where sign-ins return.
+                return self._redirect(f"http://127.0.0.1:{self.server.server_address[1]}/{self.path.lstrip('/')}")
+            if page and path.startswith("/signin"):
+                if self.user:
+                    return self._redirect("/")
+            elif (page or data) and not self.user:
+                if data:
+                    return self._json(401, {"error": "Sign in first"})
+                return self._redirect("/signin/" + (f"?next={urllib.parse.quote(self.path, safe='/')}" if self.path != "/" else ""))
+        self.no_store = data or page  # so Back after signing out shows nothing
+        return super().send_head()
+
+    def send_response(self, code, message=None):
+        super().send_response(code, message)
+        if self.__dict__.pop("no_store", False):
+            self.send_header("Cache-Control", "no-store")
 
     def do_OPTIONS(self):  # noqa: N802
         self.send_response(405)
@@ -138,66 +318,72 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _kite_callback(self) -> None:
         query = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
+        site = self.site
+        if not site:
+            return self._redirect("/signin/")
         try:
-            kite.CONNECTION.finish(query)
+            _broker(site).finish(query)
             result = "connected"
         except kite.KiteError:
             result = "failed"
         # Redirect so the one-time code doesn't stay in the address bar.
-        self.send_response(303)
-        self.send_header("Location", f"/import/?zerodha={result}")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+        self._redirect(f"/import/?zerodha={result}")
 
-    def _kite_post(self, payload: dict) -> None:
+    def _kite_post(self, site: Site, payload: dict) -> None:
+        broker = _broker(site)
         action = self.path.removeprefix("/api/kite/")
         portfolio = str(payload.get("portfolio") or "").strip()
         try:
             if action == "login":
-                return self._json(200, {"url": kite.CONNECTION.start(self.server.server_address[1])})
+                return self._json(200, {"url": broker.start(self.server.server_address[1])})
             if action == "logout":
-                kite.CONNECTION.logout(str(payload.get("account") or ""), payload.get("forget") is True)
-                return self._json(200, kite.CONNECTION.status())
+                broker.logout(str(payload.get("account") or ""), payload.get("forget") is True)
+                return self._json(200, broker.status())
             if action == "file":
                 try:
                     result = importer.parse_file(importer.decode_upload(payload), str(payload.get("filename") or "upload.csv"))
                 except Exception as e:  # noqa: BLE001
                     return self._json(400, {"error": f"Couldn't read file: {e}"})
-                kite.CONNECTION.add_file(str(payload.get("account") or "").strip(), result)
-                return self._json(200, kite.CONNECTION.status())
+                broker.add_file(str(payload.get("account") or "").strip(), result)
+                return self._json(200, broker.status())
             if action not in ("preview", "commit"):
                 return self._json(404, {"error": "not found"})
             if not importer.VALID_PORTFOLIO.match(portfolio):
                 return self._json(400, {"error": "Portfolio name: letters, numbers, spaces and .&()'- only (max 40)"})
             if action == "preview":
-                return self._json(200, kite.CONNECTION.preview(portfolio, [str(a) for a in payload.get("accounts") or []]))
-            if MAIN.job["state"] == "running":
+                return self._json(200, broker.preview(portfolio, [str(a) for a in payload.get("accounts") or []], site.home))
+            if site.job["state"] == "running":
                 return self._json(409, {"error": "A refresh is already running; try again when it finishes"})
             with manage.LOCK:
-                symbols = kite.CONNECTION.commit(portfolio, {str(s) for s in payload.get("remove") or []})
+                symbols = broker.commit(portfolio, {str(s) for s in payload.get("remove") or []}, site.home)
         except (kite.KiteError, manage.ManageError) as e:
             return self._json(400, {"error": str(e)})
         if symbols:
-            _start_refresh(MAIN, symbols)
+            _start_refresh(site, symbols)
         return self._json(200, {"updated": len(symbols)})
 
     def do_GET(self):  # noqa: N802
         if self.path.partition("?")[0] == "/callback/kite":
             return self._kite_callback()
+        if self.path.partition("?")[0] == "/callback/google":
+            return self._google_callback()
         if self.route.startswith("/api/"):
             if not self._api_allowed():
                 return
             path, _, query = self.route.partition("?")
+            if path == "/api/auth/me":
+                return self._json(200, {"user": None, "google": False, "first": False} if self.in_demo else self._me())
+            site = self.site
+            if not site:
+                return self._json(401, {"error": "Your session has ended; sign in again"})
             if path == "/api/import/status" or path == "/api/status":
-                return self._json(200, self.site.job)
+                return self._json(200, site.job)
             if path == "/api/kite/status":
-                return self._json(200, kite.CONNECTION.status() if self.site is MAIN else {"accounts": [], "error": ""})
+                return self._json(200, _broker(site).status() if site is not DEMO else {"accounts": [], "error": ""})
             if path == "/api/ping":
                 return self._json(200, {"ok": True})
             if path == "/api/manage/state":
-                return self._json(200, manage.state(self.site.home))
+                return self._json(200, manage.state(site.home))
             if path == "/api/manage/search":
                 q = urllib.parse.parse_qs(query).get("q", [""])[0]
                 return self._json(200, {"results": manage.search(q)})
@@ -223,7 +409,7 @@ class Handler(SimpleHTTPRequestHandler):
         return body
 
     def do_POST(self):  # noqa: N802
-        site, route = self.site, self.route
+        route = self.route
         if not route.startswith("/api/"):
             return self._json(404, {"error": "not found"})
         if not self._api_allowed():
@@ -232,10 +418,18 @@ class Handler(SimpleHTTPRequestHandler):
         if payload is None:
             return
 
+        if route.startswith("/api/auth/"):
+            if self.in_demo:
+                return self._json(400, {"error": "The demo has no accounts"})
+            return self._auth_post(route.removeprefix("/api/auth/"), payload)
+        site = self.site
+        if not site:
+            return self._json(401, {"error": "Your session has ended; sign in again"})
+
         if route.startswith("/api/kite/"):
-            if site is not MAIN:
+            if site is DEMO:
                 return self._json(400, {"error": "Broker accounts are turned off in the demo"})
-            return self._kite_post(payload)
+            return self._kite_post(site, payload)
 
         if route == "/api/manage":
             try:
@@ -302,9 +496,9 @@ def main() -> None:
     except OSError:
         raise SystemExit(f"Port {args.port} is already in use; stop the other server or pass -Port <n>")
     with httpd:
-        print(f"Dashboard: http://localhost:{args.port}  (Ctrl+C to stop)", flush=True)
+        print(f"Dashboard: http://127.0.0.1:{args.port}  (Ctrl+C to stop)", flush=True)
         if (DEMO.web / "index.html").exists():
-            print(f"Demo:      http://localhost:{args.port}{DEMO.prefix}/", flush=True)
+            print(f"Demo:      http://127.0.0.1:{args.port}{DEMO.prefix}/", flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

@@ -25,7 +25,7 @@ from .config import ROOT
 
 PRIVATE_PATHS = re.compile(
     r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
-    r"|^web/public/data/|^web/out(-demo|-test)?/|^\.cache/"
+    r"|^web/public/data/|^web/out(-demo|-test)?/|^\.cache/|^users/"
     # Broker exports, statements, keys and screenshots. Images are allowed only if the path says they show the demo.
     r"|^(?!.*\.example\.csv$).*\.(csv|xlsx?|pdf|ofx|qfx|pem|key|pfx)$"
     r"|^(?!.*demo).*\.(png|jpe?g|gif|webp|webm|mp4)$",
@@ -56,6 +56,11 @@ COMMON = {
 
 def _git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+
+
+def _samples(root) -> str:
+    # Other accounts' folders (users/<id>/home) hold no samples of their own.
+    return " ".join((d / e).read_text(encoding="utf-8") for d in {root, ROOT} for e in EXAMPLES if (d / e).exists())
 
 
 def private_terms(root=ROOT) -> set[str]:
@@ -97,7 +102,7 @@ def private_terms(root=ROOT) -> set[str]:
             if m and re.search(r"[A-Za-z]", m.group(1)):
                 add(m.group(1))
 
-    samples = " ".join((root / e).read_text(encoding="utf-8").lower() for e in EXAMPLES if (root / e).exists())
+    samples = _samples(root).lower()
     return {t for t in terms if t.lower() not in samples}
 
 
@@ -139,7 +144,7 @@ def private_amounts(root=ROOT) -> set[str]:
         every = totals.get("All", 0)
         for v in [*totals.values(), assets, owed, every + cds, every + assets, every + assets - owed]:
             found |= _amounts(f"{v:.0f} {v:.2f}")
-    samples = " ".join((root / e).read_text(encoding="utf-8") for e in EXAMPLES if (root / e).exists())
+    samples = _samples(root)
     return found - _amounts(samples.replace(",", " "))
 
 
@@ -176,9 +181,10 @@ def main(argv: list[str] | None = None) -> int:
         text = "\n".join(l[1:] for l in _git("diff", "--cached", "-U0").splitlines() if l.startswith("+") and not l.startswith("+++"))
 
     problems += [f"personal file: {p}" for p in sorted(paths) if PRIVATE_PATHS.search(p.replace("\\", "/"))]
-    leaks = find_leaks(text, private_terms())
+    homes = [ROOT, *ROOT.glob("users/*/home")]
+    leaks = find_leaks(text, set().union(*map(private_terms, homes)))
     problems += [f"personal term: {t}" for t in leaks]
-    problems += [f"personal amount: {n}" for n in sorted(_amounts(text) & private_amounts())]
+    problems += [f"personal amount: {n}" for n in sorted(_amounts(text) & set().union(*map(private_amounts, homes)))]
     problems += [f"secret or personal detail: {kind}" for kind in find_secrets(text)]
 
     if problems:

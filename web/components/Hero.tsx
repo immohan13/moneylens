@@ -1,5 +1,6 @@
 import { Activity, HandCoins, Layers, Settings2, TrendingDown, TrendingUp, Upload, Wallet } from "lucide-react";
 import Link from "next/link";
+import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Dividends } from "@/lib/data";
@@ -51,6 +52,7 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value:
               <Upload size={15} /> Import
             </Link>
             <ThemeToggle />
+            <AccountMenu />
           </div>
           <div className="flex flex-wrap items-baseline justify-end gap-x-3 text-sm tabular-nums">
             <b className="text-base font-bold">USD/INR {usdInr.toFixed(2)}</b>

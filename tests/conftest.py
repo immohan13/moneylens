@@ -74,14 +74,16 @@ def browser():
 
 @pytest.fixture
 def app(world, built_web, browser, tmp_path, monkeypatch):
-    """The app in a real browser, served by the real server from the made-up data. Fails on any page error or outside request."""
-    from pipeline import serve
+    """The app in a real browser, signed in, served by the real server from the made-up data. Fails on any page error or outside request."""
+    from pipeline import accounts, serve
 
     web, home = tmp_path / "web", tmp_path / "home"
     shutil.copytree(built_web, web)
     shutil.copytree(world.out, web / "data")
     shutil.copytree(world.home, home)
     monkeypatch.setattr(serve, "MAIN", serve.Site("", web, home, tmp_path / "out"))
+    monkeypatch.setattr(serve, "ACCOUNTS", accounts.Accounts(tmp_path / "users"))
+    monkeypatch.setattr(serve, "PEOPLE", {})
     monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols: True)
     monkeypatch.setattr(serve.kite.CONNECTION, "status", lambda: {"accounts": [], "error": ""})
     httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
@@ -89,6 +91,8 @@ def app(world, built_web, browser, tmp_path, monkeypatch):
     url = f"http://127.0.0.1:{httpd.server_address[1]}"
 
     context = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    owner = serve.ACCOUNTS.sign_up("owner@example.com", "violet kettle orbit", "Olive Owner")
+    context.add_cookies([{"name": serve.SESSION_COOKIE, "value": serve.ACCOUNTS.start_session(owner), "url": url, "httpOnly": True, "sameSite": "Lax"}])
     page = context.new_page()
     problems = []
     page.on("pageerror", lambda e: problems.append(f"error: {e}"))
@@ -103,7 +107,7 @@ def app(world, built_web, browser, tmp_path, monkeypatch):
             page.get_by_role("tab", name=tab, exact=True).click()
         return page
 
-    yield SimpleNamespace(page=page, open=open_page, url=url, web=web, home=home, data=world.data)
+    yield SimpleNamespace(page=page, open=open_page, url=url, web=web, home=home, data=world.data, context=context, problems=problems)
     context.close()
     httpd.shutdown()
     httpd.server_close()

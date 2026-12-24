@@ -29,7 +29,7 @@ git clone https://github.com/immohan13/moneylens.git
 cd moneylens
 cd web; npm ci; cd ..          # one-time web dependencies
 copy .env.example .env         # optional: AI provider, SEC_USER_AGENT
-.\run.ps1                      # full refresh + build, then serves http://localhost:3000
+.\run.ps1                      # full refresh + build, then serves http://127.0.0.1:3000
 .\run.ps1 -ServeOnly           # just serve the last build
 .\run.ps1 -Demo                # also build a sample-data demo at /demo, to show the app without showing your data
 .\run.ps1 -Quick               # prices + news only (seconds instead of minutes)
@@ -42,6 +42,8 @@ Out of the box it runs on the sample files (`*.example.csv`, `*.example.yaml`). 
 - **Import**: drop in an export from Zerodha, Groww, Google Finance, Fidelity, Schwab, Robinhood, Interactive Brokers or any CSV/JSON (see [docs/importing.md](docs/importing.md)).
 - **Connect Zerodha** (on the Import page): read holdings through Zerodha's official Kite MCP server, compare, then save. Read-only; see [docs/importing.md](docs/importing.md#connect-zerodha-no-file-needed).
 - Or edit `holdings.csv`, `transactions.csv`, `personal.yaml` and `taste.yaml` next to the samples (same format).
+
+The first time you open it, create an account; it takes over the files in this folder. Other people on the same computer can create their own accounts and see only their own portfolio. Email and password work right away; "Continue with Google" needs a free client ID. See [docs/sign-in.md](docs/sign-in.md).
 
 Your files take priority over the samples and are git-ignored. Manage and Import write to them through a small API that only runs on your computer (`.\run.ps1` / `.\run.ps1 -ServeOnly`, bound to 127.0.0.1); each change keeps a backup in `.cache/backups/`.
 
@@ -60,7 +62,7 @@ The first full run downloads every transcript and annual report (roughly 15 minu
 | `taste.yaml` | What you care about. Topics and keywords rank snippets; `profile` steers the AI. |
 | `personal.yaml` | Optional home, vehicles, loans and CDs for the Home, CDs and Net worth tabs (principal/interest paid to date via amortization, CD interest accrued to date). See `personal.example.yaml`. |
 
-Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `portfolios.json`, `accounts.json`, `dividends.csv`, `.env` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
+Your own `holdings.csv`, `transactions.csv`, `personal.yaml`, `taste.yaml`, `portfolios.json`, `accounts.json`, `dividends.csv`, `.env`, other people's accounts in `users/` and the generated `web/public/data/` are git-ignored because they contain your positions and personal details. Only the `*.example.*` samples are committed.
 
 ### Privacy guard
 
@@ -110,6 +112,7 @@ Each company gets one LLM call (headline, sentiment, thesis-change flag, key poi
 The tests run before every push (`.githooks/pre-push`) and on GitHub for every push and pull request, and a failure stops the push or merge. They need no network and never read your files:
 
 - `tests/test_pipeline.py` builds the dashboard data for a made-up household (`tests/offline.py`) and compares it with answers worked out by hand.
+- `tests/test_auth.py` tries to reach one person's data as someone else, or signed out, in every way we could think of.
 - `tests/test_pages.py` opens that dashboard in a real browser (Edge on Windows, Chrome elsewhere) and checks every tab: totals, charts, readable text in both themes, phone width, focus outlines, and no requests to other sites.
 
 When you fix a bug, add a test that fails without the fix.

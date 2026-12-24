@@ -182,6 +182,7 @@ export const apiUrl = (path: string) => `${base}/api/${path}`;
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${base}/data/${path}`, { cache: "no-store" });
+  if (res.status === 401) window.location.assign(`/signin/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   return res.json();
 }
