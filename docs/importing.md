@@ -15,6 +15,33 @@ python -m pipeline.importer path\to\export.csv --portfolio "Fidelity" --dry-run
 python -m pipeline.importer export.csv --portfolio "My Broker" --map symbol="Ticker" --map quantity="Qty"
 ```
 
+## Connect Zerodha (no file needed)
+
+**Import → Connect Zerodha** reads your holdings through Zerodha's official [Kite MCP server](https://mcp.kite.trade) (free, no API key).
+
+1. Click **Connect Zerodha**, check that the consent page names *MoneyLens (local, read-only)* and returns to `127.0.0.1`, then sign in on Kite's own page.
+2. Pick a portfolio and click **Compare**. New, changed and missing stocks are listed; nothing is saved yet.
+3. Click **Save**. Unchanged rows keep everything. Stocks that aren't in the account stay unless you tick **Remove**, which also deletes their saved trades. A backup goes to `.cache/backups/`.
+
+Good to know:
+
+- **Read-only.** The Kite server also has tools that place orders, GTTs and alerts. MoneyLens has a fixed list of read calls (`READ_ONLY` in `pipeline/kite.py`) and refuses anything else.
+- **Private.** Data goes from Zerodha to this computer. The login and fetched holdings are held in memory, never written to disk or sent to an AI model. You'll sign in again after a server restart or when Kite's session expires.
+- **One account at a time.** For another family member's account, disconnect and sign in with theirs.
+- **No trade dates.** Kite only exposes today's trades, so XIRR still needs a Console tradebook import.
+- **Costs.** When shares increase, the average price comes from Zerodha in INR and is converted at the current rate. When shares decrease, the existing USD cost is scaled down.
+- **Same-day trades.** Delivery buys made today are included. Same-day sells are only flagged, so sync again the next day.
+
+## Market data in AI chat (NSE MCP)
+
+`.vscode/mcp.json` registers NSE's two official MCP servers, so Copilot Chat (agent mode) can answer questions such as "what splits or bonuses has INFY had?" in this workspace. They need no login and hold only public market data: `nse-bhavcopy` is end-of-day history, and `nse-market` is current-day data delayed 1 to 3 minutes. The dashboard itself doesn't use them.
+
+NSE provides this data for information only: no commercial use and no AI training ([NSE MCP page](https://www.nse.in/nse-mcp)). Prices aren't adjusted for splits or bonuses.
+
+> [!WARNING]
+>
+> The Kite server is deliberately not in `.vscode/mcp.json`. Adding `https://mcp.kite.trade/mcp` to an AI client shares your holdings with that AI and gives it order tools. Orders need your approval by default, but Zerodha says [GTT and alert changes don't go through that approval](https://mcp.kite.trade/reference/order-approvals/).
+
 ## Supported sources
 
 Column layouts follow published sample files and open-source importers. Formats marked **partly verified** may vary between export versions; if detection misses, choose the source manually or use **Generic** and map columns.

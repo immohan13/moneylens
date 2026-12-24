@@ -8,6 +8,12 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
   POST /api/manage          {action, ...}                                              -> edit (see pipeline.manage.ACTIONS)
   POST /api/refresh                                                                    -> rebuild dashboard data
   GET  /api/status                                                                     -> refresh progress
+  POST /api/kite/login      {}                                                         -> Zerodha sign-in URL
+  GET  /api/kite/status                                                                -> connection state
+  POST /api/kite/preview    {portfolio}                                                -> Zerodha vs portfolio comparison
+  POST /api/kite/commit     {portfolio, remove: [symbol]}                              -> save the previewed changes, start refresh
+  POST /api/kite/logout     {}                                                         -> end the Zerodha session
+  GET  /callback/kite                                                                  -> Zerodha sign-in redirect (checked by OAuth state)
 """
 
 import argparse
@@ -22,7 +28,7 @@ import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from . import importer, manage
+from . import importer, kite, manage
 from .config import OUT, ROOT
 
 MAX_BODY = 22 * 1024 * 1024  # 15 MB file, base64-encoded
@@ -97,13 +103,57 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(405)
         self.end_headers()
 
+    def _kite_callback(self) -> None:
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
+        try:
+            kite.CONNECTION.finish(query)
+            result = "connected"
+        except kite.KiteError:
+            result = "failed"
+        # Redirect so the one-time code doesn't stay in the address bar.
+        self.send_response(303)
+        self.send_header("Location", f"/import/?zerodha={result}")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _kite_post(self, payload: dict) -> None:
+        action = self.path.removeprefix("/api/kite/")
+        portfolio = str(payload.get("portfolio") or "").strip()
+        try:
+            if action == "login":
+                return self._json(200, {"url": kite.CONNECTION.start(self.server.server_address[1])})
+            if action == "logout":
+                kite.CONNECTION.logout()
+                return self._json(200, kite.CONNECTION.status())
+            if action not in ("preview", "commit"):
+                return self._json(404, {"error": "not found"})
+            if not importer.VALID_PORTFOLIO.match(portfolio):
+                return self._json(400, {"error": "Portfolio name: letters, numbers, spaces and .&()'- only (max 40)"})
+            if action == "preview":
+                return self._json(200, kite.CONNECTION.preview(portfolio))
+            if JOB["state"] == "running":
+                return self._json(409, {"error": "A refresh is already running; try again when it finishes"})
+            with manage.LOCK:
+                symbols = kite.CONNECTION.commit(portfolio, {str(s) for s in payload.get("remove") or []})
+        except (kite.KiteError, manage.ManageError) as e:
+            return self._json(400, {"error": str(e)})
+        if symbols:
+            _start_refresh(symbols)
+        return self._json(200, {"updated": len(symbols)})
+
     def do_GET(self):  # noqa: N802
+        if self.path.partition("?")[0] == "/callback/kite":
+            return self._kite_callback()
         if self.path.startswith("/api/"):
             if not self._api_allowed():
                 return
             path, _, query = self.path.partition("?")
             if path == "/api/import/status" or path == "/api/status":
                 return self._json(200, JOB)
+            if path == "/api/kite/status":
+                return self._json(200, kite.CONNECTION.status())
             if path == "/api/ping":
                 return self._json(200, {"ok": True})
             if path == "/api/manage/state":
@@ -140,6 +190,9 @@ class Handler(SimpleHTTPRequestHandler):
         payload = self._read_json()
         if payload is None:
             return
+
+        if self.path.startswith("/api/kite/"):
+            return self._kite_post(payload)
 
         if self.path == "/api/manage":
             try:

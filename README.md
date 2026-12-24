@@ -36,6 +36,7 @@ Out of the box it runs on the sample files (`*.example.csv`, `*.example.yaml`). 
 
 - **Manage** (header button): create, rename, reorder and delete portfolios; add stocks (symbol search across US, NSE and BSE), gold/commodities, funds/401k with a manual price, and cash; record dated buys and sells; and enter your home, loans and vehicles. Then click **Refresh dashboard**.
 - **Import**: drop in an export from Zerodha, Groww, Google Finance, Fidelity, Schwab, Robinhood, Interactive Brokers or any CSV/JSON (see [docs/importing.md](docs/importing.md)).
+- **Connect Zerodha** (on the Import page): read holdings through Zerodha's official Kite MCP server, compare, then save. Read-only; see [docs/importing.md](docs/importing.md#connect-zerodha-no-file-needed).
 - Or edit `holdings.csv`, `transactions.csv`, `personal.yaml` and `taste.yaml` next to the samples (same format).
 
 Your files take priority over the samples and are git-ignored. Manage and Import write to them through a small API that only runs on your computer (`.\run.ps1` / `.\run.ps1 -ServeOnly`, bound to 127.0.0.1); each change keeps a backup in `.cache/backups/`.

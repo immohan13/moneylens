@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, FileUp, Loader2, ShieldCheck, TriangleAlert } 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { ZerodhaSync } from "@/components/ZerodhaSync";
 import { loadPortfolio } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
@@ -157,6 +158,8 @@ export default function ImportPage() {
           <pre className="mt-2 overflow-x-auto rounded-xl bg-chip p-3 text-xs">python -m pipeline.importer path\to\export.csv --portfolio &quot;My Broker&quot; --dry-run</pre>
         </div>
       )}
+
+      {apiOk && <ZerodhaSync portfolios={existing} />}
 
       {apiOk && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">

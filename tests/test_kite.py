@@ -1,0 +1,148 @@
+import base64
+import hashlib
+import json
+import urllib.parse
+
+import pytest
+
+from pipeline import kite, manage
+
+
+class Resp:
+    def __init__(self, body, status=200, headers=None, sse=False):
+        text = json.dumps(body) if body is not None else ""
+        self.content = (f": ping\n\nevent: message\ndata: {text}\n\n" if sse else text).encode()
+        self.status_code, self.headers = status, {"Content-Type": "text/event-stream" if sse else "application/json", **(headers or {})}
+
+    def json(self):
+        return json.loads(self.content)
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise kite.requests.HTTPError(str(self.status_code))
+
+
+class FakeKite:
+    """Stands in for mcp.kite.trade: registration, token exchange and tool calls."""
+
+    def __init__(self, holdings, positions=()):
+        self.data = {"holdings": holdings, "positions": list(positions)}
+        self.calls, self.token_form, self.expired = [], None, False
+
+    def post(self, url, json=None, data=None, **_):
+        if url.endswith("/register"):
+            return Resp({"client_id": "cid"}, 201)
+        if url.endswith("/token"):
+            self.token_form = data
+            return Resp({"access_token": "tok"})
+        if self.expired:
+            return Resp({}, 401)
+        method = json["method"]
+        if method == "initialize":
+            return Resp({"jsonrpc": "2.0", "id": json["id"], "result": {"protocolVersion": "2025-06-18"}}, headers={"Mcp-Session-Id": "s1"})
+        if method != "tools/call":
+            return Resp(None, 202)
+        args = json["params"]["arguments"]
+        self.calls.append((json["params"]["name"], args["mode"]))
+        if args["mode"] in self.data:
+            rows = self.data[args["mode"]][args["from"] : args["from"] + 2]  # small server pages
+            out = {"data": rows, "pagination": {"has_more": args["from"] + 2 < len(self.data[args["mode"]])}}
+        else:
+            out = {"user_id": "AB1234", "user_shortname": "Test", "email": "x@example.com"}
+        return Resp({"jsonrpc": "2.0", "id": json["id"], "result": {"content": [{"type": "text", "text": "{}"}], "structuredContent": out}}, sse=True)
+
+
+def h(sym, qty, avg, exchange="NSE", **kw):
+    return {"tradingsymbol": sym, "exchange": exchange, "isin": kw.pop("isin", "INE000000000"), "quantity": qty, "t1_quantity": 0, "collateral_quantity": 0, "average_price": avg, **kw}
+
+
+@pytest.fixture
+def connect(monkeypatch, tmp_path):
+    monkeypatch.setattr(manage, "CACHE", tmp_path / ".cache")
+
+    def go(fake):
+        monkeypatch.setattr(kite.requests, "post", fake.post)
+        monkeypatch.setattr(kite.requests.Session, "post", lambda self, url, **kw: fake.post(url, **kw))
+        conn = kite.Connection()
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(conn.start(4321)).query))
+        conn.finish({"state": q["state"], "code": "abc"})
+        return conn, q
+
+    return go
+
+
+def test_login_uses_pkce_and_single_use_state(connect):
+    fake = FakeKite([h("INFY", 10, 1500), h("TCS", 2, 3000), h("WIPRO", 5, 300)])
+    conn, q = connect(fake)
+    assert conn.status() == {"connected": True, "account": {"id": "AB1234", "name": "Test"}, "holdings": 3, "error": ""}  # 3 rows = 2 pages
+    digest = hashlib.sha256(fake.token_form["code_verifier"].encode()).digest()
+    assert q["code_challenge"] == base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    assert q["redirect_uri"] == fake.token_form["redirect_uri"] == "http://127.0.0.1:4321/callback/kite"
+    with pytest.raises(kite.KiteError):
+        conn.finish({"state": q["state"], "code": "again"})
+    conn.start(4321)
+    with pytest.raises(kite.KiteError):
+        conn.finish({"state": "forged", "code": "abc"})
+    assert conn.status()["connected"]  # a forged callback can't disturb the session
+
+
+def test_trading_tools_are_never_sent(connect):
+    fake = FakeKite([])
+    conn, _ = connect(fake)
+    before = list(fake.calls)
+    for tool, mode in (("orders", "place"), ("gtt", "place"), ("alerts", "create"), ("portfolio", "margins")):
+        with pytest.raises(kite.KiteError):
+            conn.client.call(tool, mode)
+    assert fake.calls == before
+
+
+def test_combine_counts_t1_pledged_and_todays_trades():
+    holdings = [h("AAA", 10, 100, t1_quantity=5, collateral_quantity=5), h("BBB", 7, 50), h("GOLDBOND", 1, 1, exchange="MCX")]
+    positions = [
+        {"tradingsymbol": "AAA", "exchange": "NSE", "product": "CNC", "view": "net", "quantity": 20, "average_price": 200},
+        {"tradingsymbol": "AAA", "exchange": "NSE", "product": "CNC", "view": "day", "quantity": 20, "average_price": 200},
+        {"tradingsymbol": "BBB", "exchange": "NSE", "product": "CNC", "view": "net", "quantity": -3, "average_price": 60},
+        {"tradingsymbol": "CCC", "exchange": "NSE", "product": "MIS", "view": "net", "quantity": 9, "average_price": 10},
+    ]
+    rows, warnings = kite.combine(holdings, positions)
+    assert [(r["symbol"], r["quantity"], r["avg_cost"], r["today"]) for r in rows] == [("AAA", 40, 150, 20), ("BBB", 7, 50, 0)]
+    assert len(warnings) == 1 and "BBB" in warnings[0]
+
+
+def test_preview_then_commit(connect, tmp_path, monkeypatch):
+    (tmp_path / "holdings.csv").write_text(
+        "portfolio,symbol,exchange,name,quantity,avg_cost,cost_basis_usd,news_query\n"
+        "P,SAME,NSE,Same Ltd,10,,111.00,q\nP,MORE,NSE,More Ltd,10,,100.00,\nP,LESS,NSE,Less Ltd,10,,100.00,\n"
+        "P,GONE,NSE,Gone Ltd,4,,40.00,\nP,KEPT,NSE,Kept Ltd,4,,40.00,\nP,500001,BSE,Bse Only Ltd,3,,30.00,\nP,AAPL,US,Apple,1,150,,\nOTHER,MORE,NSE,More Ltd,99,,9.00,\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "transactions.csv").write_text(
+        ",".join(manage.TXN_HEADER) + "\nP,Gone Ltd,NSE:GONE,BUY,2026-01-02,4,10,40,INR\nOTHER,Gone Ltd,NSE:GONE,BUY,2026-01-02,1,10,10,INR\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(kite, "_bse_code", lambda isin: "500001" if isin == "INEBSE" else None)
+    fake = FakeKite([h("SAME", 10, 9), h("MORE-BE", 15, 90), h("LESS", 5, 80), h("BSEONLY", 3, 7, exchange="BSE", isin="INEBSE"), h("FRESH", 2, 20)])
+    conn, _ = connect(fake)
+
+    items = conn.preview("P", root=tmp_path)["items"]
+    assert {i["symbol"]: i["status"] for i in items} == {"FRESH": "new", "MORE": "changed", "LESS": "changed", "GONE": "missing", "KEPT": "missing", "SAME": "same", "500001": "same"}
+
+    assert set(conn.commit("P", {"GONE", "SAME"}, root=tmp_path)) == {"FRESH", "MORE", "LESS", "GONE"}  # only `missing` rows can be removed
+    _, rows = manage._read_csv(tmp_path / "holdings.csv", manage.HOLDINGS_HEADER)
+    got = {(r["portfolio"], r["symbol"]): (r["quantity"], r["avg_cost"], r["cost_basis_usd"]) for r in rows}
+    assert got == {
+        ("P", "SAME"): ("10", "", "111.00"), ("P", "MORE"): ("15", "90.0000", ""), ("P", "LESS"): ("5", "", "50.00"), ("P", "KEPT"): ("4", "", "40.00"),
+        ("P", "500001"): ("3", "", "30.00"), ("P", "AAPL"): ("1", "150", ""), ("OTHER", "MORE"): ("99", "", "9.00"), ("P", "FRESH"): ("2", "20.0000", ""),
+    }
+    _, txns = manage._read_csv(tmp_path / "transactions.csv", manage.TXN_HEADER)
+    assert [t["Portfolio"] for t in txns] == ["OTHER"]
+    with pytest.raises(kite.KiteError):
+        conn.commit("P", set(), root=tmp_path)  # each preview is applied at most once
+
+
+def test_expired_login_disconnects(connect, tmp_path):
+    fake = FakeKite([h("INFY", 1, 1)])
+    conn, _ = connect(fake)
+    fake.expired = True
+    with pytest.raises(kite.KiteError, match="expired"):
+        conn.preview("P", root=tmp_path)
+    assert not conn.status()["connected"] and "expired" in conn.status()["error"]
