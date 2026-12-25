@@ -21,6 +21,13 @@ def test_value_history_converts_inr_and_holds_unpriced_flat():
     assert h["All"][-1]["value"] == 116.0
 
 
+def test_chart_ends_at_the_dashboards_own_value():
+    h = Holding("P", "AAA", "NSE", "A", 10, None, None)
+    hist = {"2026-01-02": 100.0, "2026-01-09": 100.0, "2026-01-16": 100.0, "2026-01-23": 100.0}
+    points = value_history([h], {h.id: {"hist": hist}}, {"2026-01-02": 90.0}, {h.key: 11.5})["P"]
+    assert [p["value"] for p in points] == [11.11, 11.11, 11.11, 11.5]  # today's exchange rate and price, not the week's
+
+
 def test_balance_history_counts_only_units_bought_so_far():
     lots = [{"date": "2026-01-01", "type": "BUY", "shares": 10, "price": 5.0}, {"date": "2026-01-14", "type": "BUY", "shares": 10, "price": 6.0}]
     fund = Holding("Plan", "FND", "FUND", "F", 20, None, 110.0, asset_type="fund", lots=lots, lots_complete=True)

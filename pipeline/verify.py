@@ -138,7 +138,7 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
     for p, s in {**sums, "All": {"value_usd": sum(s["value_usd"] for s in sums.values())}}.items():
         points = (data.get("value_history") or {}).get(p)
         if points:
-            r.near(points[-1]["value"], s["value_usd"], f"{p} chart end", s["value_usd"] * 0.02)
+            r.near(points[-1]["value"], s["value_usd"], f"{p} chart end", 0.05)
 
     # Contribution accounts: the balance chart ends at today's value and at what was paid in.
     for p, points in (data.get("balance_history") or {}).items():

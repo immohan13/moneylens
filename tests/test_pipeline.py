@@ -52,6 +52,12 @@ def test_fund_price_moves_on_from_the_day_it_was_typed_in(world, rows):
     assert max(values) - min(values) > values[-1] * 0.1  # used to be a flat line
 
 
+def test_every_chart_ends_at_the_value_shown_above_it(world, rows):
+    for tab, points in world.data["value_history"].items():
+        shown = sum(h["value_usd"] for (p, _), h in rows.items() if tab in ("All", p))
+        assert points[-1]["value"] == pytest.approx(shown, abs=0.01), tab
+
+
 def test_contribution_balance_starts_at_what_was_paid_in_and_ends_at_todays_value(world, rows):
     points = world.data["balance_history"]["Retirement"]
     assert list(world.data["balance_history"]) == ["Retirement"]

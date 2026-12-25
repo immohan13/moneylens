@@ -34,6 +34,8 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
                 # Before the first available close (recent listings), back-fill with the first close.
                 price = hist[first] if first else None
             series.append(price * h.quantity / rate if price is not None else current_usd.get(h.key, 0.0))
+        # The last point is today: use the dashboard's own value, so rounding or a slightly different source can't make them differ.
+        series[-1] = current_usd.get(h.key, series[-1])
         for key in (h.portfolio, "All"):
             acc = out.setdefault(key, [0.0] * len(weeks))
             for i, v in enumerate(series):
