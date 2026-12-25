@@ -103,6 +103,7 @@ def test_india_when_live_quotes_fail(monkeypatch, bse_works):
     table = {("Close", h.yf_symbol): [90.0, 100.0, None if h.market == "IN" else 101.0] for h in held} | {("Close", "INR=X"): [90.0] * 3}
     monkeypatch.setattr(prices.yf, "download", lambda *a, **k: pd.DataFrame(table, index=days))
     monkeypatch.setattr(prices, "live_quotes", lambda symbols: {})
+    monkeypatch.setattr(prices.nse, "quotes", lambda symbols: {})
     monkeypatch.setattr(prices, "_bse_session", lambda holdings: "2026-12-24")  # BSE says the market traded
     fresh = {"price": 97.0, "prev_close": 100.0, "as_of": "2026-12-24", "spark": [], "source": "bse"}
     monkeypatch.setattr(prices, "_bse_quote", lambda h: dict(fresh) if bse_works else None)
@@ -114,3 +115,56 @@ def test_india_when_live_quotes_fail(monkeypatch, bse_works):
     else:
         assert changes == {0.0}  # never the day before's +10
         assert len(warnings) == 1 and "5 of 5 India prices are still from 2026-12-23" in warnings[0]
+
+
+def test_nse_checks_yahoo_fills_its_gaps_and_prices_gold_bonds(monkeypatch):
+    import pandas as pd
+
+    from pipeline import prices
+
+    ok, wrong, missing = (Holding("P", s, "NSE", s, 1, 1.0, None) for s in ("OK", "WRONG", "MISSING"))
+    bond = Holding("P", "BOND-GB", "NSE", "Gold bond", 1, 1.0, None, asset_type="commodity", manual_price=50.0, manual_price_date="2026-12-01")
+    days = pd.to_datetime(["2026-12-23", "2026-12-24"])
+    table = {("Close", "OK.NS"): [100.0, 102.0], ("Close", "WRONG.NS"): [100.0, 51.0], ("Close", "MISSING.NS"): [100.0, None], ("Close", "INR=X"): [90.0, 90.0]}
+    monkeypatch.setattr(prices.yf, "download", lambda *a, **k: pd.DataFrame(table, index=days))
+    monkeypatch.setattr(prices, "live_quotes", lambda symbols: {})
+    monkeypatch.setattr(prices, "_bse_session", lambda holdings: "")
+    answers = {"OK": 102.6, "WRONG": 102.0, "MISSING": 97.0, "BOND-GB": 60.0}
+    monkeypatch.setattr(prices.nse, "quotes", lambda symbols: {s: {"date": "2026-12-24", "price": answers[s], "prev_close": 100.0} for s in symbols})
+    held = [ok, wrong, missing, bond]
+    q, _ = prices.fetch_quotes(held)
+    assert [q[h.id]["price"] for h in held] == [102.0, 102.0, 97.0, 60.0]  # small gaps keep Yahoo's official close
+    assert not any(x["late"] for x in q.values())
+    assert prices.behind(q, held) == ["WRONG: Yahoo says 51.00 but NSE says 102.00. Showing NSE's."]
+
+    monkeypatch.setattr(prices.nse, "quotes", lambda symbols: {})
+    assert prices.fetch_quotes([ok, bond])[0][bond.id]["price"] == 50.0  # NSE down: back to the typed-in price
+
+
+def test_nse_quote_reading_and_giving_up_during_an_outage(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from pipeline import nse
+
+    asked = []
+
+    def post(url, json: dict, **_):
+        name = json["params"]["arguments"]["symbol"]
+        asked.append(name)
+        stock = {"symbol": name, "lastTradedPrice": 12455.0, "preClosePrice": 12312.54, "latestTimestamp": "2026-12-24 16:00:28"}
+        body = dumps({"result": {"content": [{"type": "text", "text": dumps({"stock": stock})}]}})
+        return SimpleNamespace(text=f"event: message\ndata: {body}\n", raise_for_status=lambda: None)
+
+    dumps = json.dumps
+    monkeypatch.setattr(nse.requests, "post", post)
+    assert nse.quotes(["BOND-GB"]) == {"BOND-GB": {"date": "2026-12-24", "price": 12455.0, "prev_close": 12312.54}}
+    assert asked == ["BOND"]
+
+    def down(*a, **k):
+        asked.append("x")
+        raise nse.requests.ConnectionError
+
+    asked.clear()
+    monkeypatch.setattr(nse.requests, "post", down)
+    assert nse.quotes([f"S{i}" for i in range(60)]) == {} and len(asked) < 12

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
-from . import bse
+from . import bse, nse
 from .holdings import Holding
 
 log = logging.getLogger(__name__)
@@ -166,8 +166,15 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
 
     quotes: dict[str, dict] = {}
     live = live_quotes(sorted({h.yf_symbol for h in holdings if h.yf_symbol}))
-    newest_in = max([q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))] + [_bse_session(holdings)])
+    on_nse = nse.quotes(sorted({h.symbol for h in holdings if h.exchange == "NSE"}))
+    sessions = [q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))] + [q["date"] for q in on_nse.values()]
+    newest_in = max([*sessions, _bse_session(holdings)])
     for h in holdings:
+        exchange = on_nse.get(h.symbol) if h.exchange == "NSE" else None
+        if h.manual_price is not None and not h.yf_symbol and exchange and exchange["date"] >= (h.manual_price_date or ""):
+            # Gold bonds and the like: not on Yahoo, but traded on NSE. The typed-in price is only a fallback.
+            quotes[h.id] = _from_exchange(exchange)
+            continue
         if h.manual_price is not None and not h.yf_symbol:
             quotes[h.id] = {"price": h.manual_price, "prev_close": h.manual_prev_close or h.manual_price, "as_of": h.manual_price_date, "spark": [], "source": "manual"}
             if h.proxy and h.proxy in adjusted:
@@ -177,6 +184,10 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
                     quotes[h.id].update(tracked, change_1y_proxy=h.proxy, source="manual")
             continue
         q = _with_live(close[h.yf_symbol] if h.yf_symbol in close else None, live.get(h.yf_symbol))
+        if exchange and q and exchange["date"] == q["as_of"] and abs(exchange["price"] / q["price"] - 1) > MISMATCH:
+            q["mismatch"] = q["price"]  # the exchange's own price wins; `behind` reports it
+        if exchange and (q is None or q["as_of"] < exchange["date"] or "mismatch" in q):
+            q = {**(q or {}), **_from_exchange(exchange), "spark": (q or {}).get("spark", [])}
         if h.market == "IN" and (q is None or q["as_of"] < newest_in):
             b = _bse_quote(h)
             if b and (q is None or (b["as_of"] or "") > q["as_of"]):
@@ -190,6 +201,14 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
     return quotes, usd_inr or 92.0
 
 
+# NSE reports the last trade and Yahoo the official close, which differ by up to about 1%. More than this is a wrong price.
+MISMATCH = 0.03
+
+
+def _from_exchange(x: dict) -> dict:
+    return {"price": x["price"], "prev_close": x["prev_close"], "as_of": x["date"], "spark": [], "source": "nse"}
+
+
 def _bse_session(holdings: list[Holding]) -> str:
     """India's latest session according to BSE, so a gap in Yahoo's data can't go unnoticed. Empty if BSE doesn't answer."""
     for h in [h for h in holdings if h.market == "IN" and h.asset_type == "equity"][:3]:
@@ -200,8 +219,9 @@ def _bse_session(holdings: list[Holding]) -> str:
 
 
 def behind(quotes: dict[str, dict], holdings: list[Holding]) -> list[str]:
-    """Warnings for the dashboard when many of a market's prices are older than its latest session."""
-    out = []
+    """Warnings for the dashboard: prices older than their market's latest session, and prices two sources disagree on."""
+    names = {h.id: h.symbol for h in holdings}
+    out = [f"{names[i]}: Yahoo says {q['mismatch']:,.2f} but NSE says {q['price']:,.2f}. Showing NSE's." for i, q in quotes.items() if "mismatch" in q]
     for market, label in (("US", "US"), ("IN", "India")):
         listed = {h.id for h in holdings if h.market == market and h.manual_price is None and h.id in quotes}
         old = [i for i in listed if quotes[i]["late"]]

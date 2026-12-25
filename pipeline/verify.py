@@ -149,6 +149,8 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
     for k, h in expected.items():
         if h.get("price") and not h.get("yf_symbol") and k[1] != "CASH":
             when = h.get("price_date")
+            if k in shown and k[1] in INDIA and (shown[k].get("price_date") or "") > (when or ""):
+                continue  # NSE has a newer price, so the typed-in one isn't used
             r.ok(when and (today - date.fromisoformat(when)).days <= 45, f"{k[0]}/{k[2]}: price {h['price']} was entered {'on ' + when if when else 'without a date'}; update it from your statement")
 
     # Annualized returns, solved here from the dated trades. A tab gets one only if every holding has dates.

@@ -86,7 +86,7 @@ Each company gets one LLM call (headline, sentiment, thesis-change flag, key poi
 
 - **India:** BSE corporate announcements provide earnings call transcripts (filed under SEBI LODR Reg. 30), results, investor presentations and SAST/insider disclosures. Annual reports come from BSE's annual report listing. Scanned PDFs can't be text-extracted; the original link is always shown.
 - **US:** SEC EDGAR provides the latest 8-K earnings release (exhibit 99.1), 10-Q and 10-K/20-F. Full call transcripts for US companies aren't freely published, so they aren't included.
-- **Prices:** Yahoo Finance via `yfinance` (end-of-day plus last trade), with a BSE quote fallback. These are unofficial endpoints, suitable for personal use.
+- **Prices:** Yahoo Finance via `yfinance` (end-of-day plus last trade), with BSE quotes as a fallback. Indian prices are also checked against NSE's official [MCP server](https://mcp.nseindia.in), which fills gaps, prices gold bonds and wins when the two differ by more than 3%. Yahoo's and BSE's are unofficial endpoints and NSE's data is for information only, so all of this suits personal use, not a commercial service.
 
 ## Running it automatically
 

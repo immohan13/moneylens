@@ -120,6 +120,7 @@ def main(home: str, out: str, cache: str) -> int:
     yf.download = _download
     prices.live_quotes = _live
     prices._bse_session = lambda holdings: ""
+    prices.nse.quotes = lambda symbols: {}
     build.find_documents = lambda h: ([], [], [])
     build.fetch_news = lambda h: []
     return build.main(["--no-docs", "--no-ai"])
