@@ -6,6 +6,7 @@
   .\run.ps1 -Quick          # prices + news only (keeps previously extracted documents)
   .\run.ps1 -Only AAPL,INFY   # refresh just these symbols
   .\run.ps1 -NoServe        # refresh data only
+  .\run.ps1 -NewAI          # AI only for up to 10 stocks with new results (or no insight yet); others keep theirs
   .\run.ps1 -ServeOnly      # just serve the last build
   .\run.ps1 -Demo           # also build the sample-data demo, served at /demo (kept up to date from then on)
 .NOTES
@@ -16,6 +17,8 @@ param(
     [switch]$Quick,
     [string[]]$Only,
     [switch]$NoAI,
+    [switch]$NewAI,
+    [int]$MaxAI = 10,
     [switch]$NoServe,
     [switch]$ServeOnly,
     [switch]$Demo,
@@ -41,7 +44,7 @@ if (-not (Test-Path web\node_modules\next\dist\bin\next)) {
 if (-not $ServeOnly) {
     $pipelineArgs = @()
     if ($Quick) { $pipelineArgs += "--no-docs" }
-    if ($NoAI) { $pipelineArgs += "--no-ai" }
+    if ($NoAI) { $pipelineArgs += "--no-ai" } elseif ($NewAI) { $pipelineArgs += "--ai-new"; $pipelineArgs += $MaxAI }
     if ($Only) { $pipelineArgs += "--only"; $pipelineArgs += $Only }
 
     .\.venv\Scripts\python -m pipeline.build @pipelineArgs

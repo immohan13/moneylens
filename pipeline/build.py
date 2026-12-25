@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from . import bse, dividends, extract, history, networth, prices, returns, sec
 from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE
 from .holdings import Holding, load_all
-from .insights import LLM, company_insight, portfolio_digest
+from .insights import LLM, ai_priority, company_insight, portfolio_digest, write_insights
 from .news import fetch_news
 from .prices import fetch_quotes
 
@@ -136,9 +136,14 @@ def process(h: Holding, q: dict | None, metrics: dict, taste: dict, llm: LLM, wi
     return {"docs": docs, "filings": filings, "news": news, "insight": insight, "notes": notes, "errors": errors}
 
 
-def _last_quote(holding_id: str) -> dict | None:
+def _saved(holding_id: str) -> dict:
+    """What the previous refresh stored for a company."""
     path = OUT / "companies" / f"{holding_id}.json"
-    return json.loads(path.read_text(encoding="utf-8")).get("quote") if path.exists() else None
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _last_quote(holding_id: str) -> dict | None:
+    return _saved(holding_id).get("quote")
 
 
 def _tab_order(names: list[str]) -> list[str]:
@@ -154,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", nargs="*", help="Only process these symbols (others keep their previous data)")
     ap.add_argument("--no-docs", action="store_true", help="Skip downloading transcripts/reports (fast refresh of prices + news)")
     ap.add_argument("--no-ai", action="store_true", help="Use keyword fallback even if an LLM is configured")
+    ap.add_argument("--ai-new", type=int, metavar="N", help="AI only for up to N stocks: new results first, then those without an insight")
     ap.add_argument("--workers", type=int, default=6)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
@@ -168,6 +174,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     taste = extract.load_taste()
     llm = LLM(disabled=args.no_ai)
+    # With --ai-new, everything is built without AI first; `writer` then handles the few stocks that need it.
+    writer, llm = (llm, LLM(disabled=True)) if args.ai_new and llm.enabled else (None, llm)
+    keep_ai = args.no_ai or args.ai_new is not None
     log.info("%d holdings, AI: %s", len(holdings), llm.label)
 
     quotes, usd_inr = fetch_quotes(holdings)
@@ -241,6 +250,18 @@ def main(argv: list[str] | None = None) -> int:
                 log.exception("failed %s", h.symbol)
                 results[h.id] = {"docs": [], "filings": [], "news": [], "insight": None, "notes": [], "errors": [str(e)]}
 
+    written: dict[str, dict] = {}
+    if writer and not args.no_docs:
+        waiting = []
+        for sid, r in results.items():
+            h = securities[sid][0]
+            rank = ai_priority(h.asset_type, _saved(sid).get("insight"), r["docs"], writer.label)
+            if rank is not None:
+                company = {"id": sid, "name": h.name, "symbol": h.symbol, "exchange": h.exchange, "context": combined[sid]}
+                waiting.append((rank, -(combined[sid]["value_usd"] or 0), company, r))
+        waiting.sort(key=lambda w: w[:2])
+        written = write_insights(writer, taste, [(c, r) for _, _, c, r in waiting], args.ai_new, today.isoformat())
+
     rows, security_rows = [], []
     for sid, hs in securities.items():
         h0, q = hs[0], quotes.get(sid)
@@ -251,10 +272,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.no_docs and prev:  # keep previously extracted documents
                 r["docs"] = prev.get("documents", r["docs"])
             prev_insight = prev.get("insight") or {}
-            if args.no_ai and prev_insight.get("mode") == "ai":  # keep the last AI analysis instead of downgrading to keywords
+            if keep_ai and prev_insight.get("mode") == "ai":  # keep the last AI analysis instead of downgrading to keywords
                 r["insight"] = prev_insight
             elif (r["insight"] or {}).get("mode") == "ai":
                 r["insight"]["as_of"] = today.isoformat()
+            r["insight"] = written.get(sid, r["insight"])
         elif path.exists():
             prev = json.loads(path.read_text(encoding="utf-8"))
             r = {"docs": prev.get("documents", []), "insight": prev.get("insight")} | {k: prev.get(k, []) for k in ("filings", "news", "notes", "errors")}

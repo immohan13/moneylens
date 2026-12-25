@@ -34,7 +34,7 @@ PRIVATE_PATHS = re.compile(
 SECRETS = {
     "login token (JWT)": r"eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}",
     "GitHub token": r"gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}",
-    "API key": r"(?<![A-Za-z0-9])(?:sk-[\w-]{20,}|AIza[\w-]{30,}|AKIA[A-Z0-9]{16})",
+    "API key": r"(?<![A-Za-z0-9])(?:sk-[\w-]{20,}|AIza[\w-]{30,}|AQ\.[\w-]{30,}|GOCSPX-[\w-]{20,}|AKIA[A-Z0-9]{16})",
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     "credential value": r"(?i)(?:access_token|refresh_token|api_key|api_secret|jwt_secret|client_secret|password)[\"']?\s*[:=]\s*[\"']?(?=[\w./+-]*\d)[\w./+-]{16,}",
 }
@@ -155,6 +155,16 @@ def find_leaks(text: str, terms: set[str]) -> list[str]:
     return sorted({m.group(1) for m in pattern.finditer(text)}, key=str.lower)
 
 
+def env_secrets(root=ROOT) -> dict[str, str]:
+    """Your own keys and passwords from .env, {name: value}, so they are caught whatever they look like."""
+    p = root / ".env"
+    if not p.exists():
+        return {}
+    pairs = (line.partition("=") for line in p.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+    values = {name.strip(): value.strip().strip("\"'") for name, _, value in pairs}
+    return {n: v for n, v in values.items() if re.search(r"KEY|SECRET|TOKEN|PASSWORD", n, re.I) and len(v) >= 8}
+
+
 def find_secrets(text: str) -> list[str]:
     """Kinds of secrets and personal details found; never the values, so the report itself doesn't leak them."""
     return [kind for kind, rx in {**SECRETS, **PII}.items() if re.search(rx, text)]
@@ -185,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     leaks = find_leaks(text, set().union(*map(private_terms, homes)))
     problems += [f"personal term: {t}" for t in leaks]
     problems += [f"personal amount: {n}" for n in sorted(_amounts(text) & set().union(*map(private_amounts, homes)))]
+    problems += [f"the value of {name} from your .env" for name, value in env_secrets().items() if value in text]
     problems += [f"secret or personal detail: {kind}" for kind in find_secrets(text)]
 
     if problems:

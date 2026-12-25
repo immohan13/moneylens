@@ -85,6 +85,7 @@ class LLM:
             else:
                 self.model = ""
         local = self.provider == "foundry" or bool(self.base_url and re.search(r"//(localhost|127\.0\.0\.1)", self.base_url))
+        self.local, self._secret = local, api_key
         self.enabled = not disabled and bool(self.model and (api_key or self.base_url))
         self._lock = threading.Lock()
         self._slots = threading.Semaphore(int(os.getenv("LLM_CONCURRENCY", "1" if local else "4")))
@@ -101,7 +102,7 @@ class LLM:
             return "keyword-fallback"
         return f"{self.alias} (local)" if self.provider == "foundry" else self.model
 
-    def json(self, system: str, user: str, cache_on: str | None = None, max_tokens: int = 900) -> dict | None:
+    def json(self, system: str, user: str, cache_on: str | None = None, max_tokens: int | None = None) -> dict | None:
         """Call the model for a JSON object. `cache_on` keys the cache on stable inputs (e.g. excluding live prices)."""
         if not self.enabled:
             return None
@@ -110,7 +111,8 @@ class LLM:
         if hit is not None:
             return hit
         with self._slots:
-            return self._call(key, system, user, max_tokens)
+            # Hosted models spend part of this on reasoning before they answer; small local ones just get slow.
+            return self._call(key, system, user, max_tokens or (900 if self.local else 8000))
 
     def _call(self, key: str, system: str, user: str, max_tokens: int) -> dict | None:
         from openai import APITimeoutError
@@ -139,7 +141,7 @@ class LLM:
                 log.warning("LLM call timed out; skipping retry in plain mode")
                 return None
             except Exception as e:  # noqa: BLE001
-                log.warning("LLM call failed (%s): %s", "json mode" if json_mode else "plain", str(e)[:300])
+                log.warning("LLM call failed (%s): %s", "json mode" if json_mode else "plain", (str(e).replace(self._secret, "***") if self._secret else str(e))[:300])
         return None
 
 
@@ -179,8 +181,49 @@ def company_insight(llm: LLM, taste: dict, company: dict, docs: list[dict], fili
     return _fallback_company(taste, docs, filings, news, company)
 
 
+def _public(context: dict) -> dict:
+    """Market figures only: what you hold, paid or gained is never sent to an AI service."""
+    return {k: v for k, v in context.items() if k in ("price", "day_change_pct", "high_52w", "low_52w", "change_1m_pct", "change_ytd_pct")}
+
+
+def _reports(docs: list[dict]) -> list[dict]:
+    return [d for d in docs if d.get("kind") != "annual"]
+
+
+def ai_priority(asset_type: str, prev: dict | None, docs: list[dict], model: str) -> int | None:
+    """Whether a stock's AI insight should be written now: 0 new results since the last one, 1 none yet, 2 written by
+    another model, None not needed. Funds, gold and companies without readable documents are never sent."""
+    if asset_type != "equity" or not any(d.get("snippets") for d in docs):
+        return None
+    if not prev or prev.get("mode") != "ai":
+        return 1
+    covered = prev.get("covered")
+    if any(d["url"] not in covered if covered is not None else (d.get("date") or "") > prev.get("as_of", "") for d in _reports(docs)):
+        return 0
+    return 2 if prev.get("model") != model else None
+
+
+def write_insights(llm: LLM, taste: dict, waiting: list[tuple[dict, dict]], limit: int, today: str) -> dict[str, dict]:
+    """New insights by company id for up to `limit` of `waiting`, a list of (company, its documents/filings/news).
+
+    One at a time, and it stops after two failures in a row (usually a free plan's limit); the rest wait for the next run."""
+    out, failures = {}, 0
+    for company, r in waiting[:limit]:
+        found = _llm_company(llm, taste, company, r["docs"], r["filings"], r["news"])
+        if not found:
+            failures += 1
+            if failures == 2:
+                log.warning("AI stopped after two failures; keeping earlier insights")
+                break
+            continue
+        failures = 0
+        out[company["id"]] = {**found, "as_of": today, "covered": [d["url"] for d in _reports(r["docs"])]}
+    log.info("AI insights written: %d of %d waiting", len(out), len(waiting))
+    return out
+
+
 def _llm_company(llm: LLM, taste: dict, company: dict, docs: list[dict], filings: list[dict], news: list[dict]) -> dict | None:
-    parts = [f"Company: {company['name']} ({company['symbol']}, {company['exchange']})", f"Position context: {json.dumps(company['context'])}"]
+    parts = [f"Company: {company['name']} ({company['symbol']}, {company['exchange']})", f"Market context: {json.dumps(_public(company['context']))}"]
     for d in docs:
         if d.get("snippets"):
             lines = "\n".join(f"- {s['text']}" for s in d["snippets"][:12])
@@ -311,7 +354,7 @@ def portfolio_digest(llm: LLM, taste: dict, rows: list[dict]) -> dict:
             return {"mode": "ai", "model": llm.label, "summary": data["summary"], "items": [{**i, "group": "ai"} for i in items] + moves + transcripts + insider + filings_new}
         summary = "AI briefing didn't complete this run; showing facts only."
     elif llm.alias:
-        summary = "Facts-only briefing (AI skipped this refresh). Company pages keep their last AI analysis."
+        summary = "Today's facts. AI insights are on each company's page."
     else:
         summary = "Facts-only briefing. Set LLM_PROVIDER/LLM_MODEL in .env (see .env.example) for AI summaries."
     return {

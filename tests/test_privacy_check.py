@@ -62,3 +62,10 @@ def test_find_secrets_flags_credentials_but_not_code():
     assert privacy_check.find_secrets("KITE_API_" + "SECRET=" + "abc123def456ghi789") == ["credential value"]
     assert privacy_check.find_secrets("gh" + "p_" + "A1" * 18) == ["GitHub token"]
     assert privacy_check.find_secrets('token = r.json()["access_token"]\nLLM_API_KEY: ${{ secrets.LLM_API_KEY }}\npassword=""') == []
+
+
+def test_the_exact_values_in_env_are_blocked_whatever_they_look_like(tmp_path):
+    odd = "zz9." + "plainlooking_value"
+    (tmp_path / ".env").write_text(f"# LLM_API_KEY=commented-out\nLLM_MODEL=some-model-name\nLLM_API_KEY={odd}\nGOOGLE_CLIENT_SECRET=\n", encoding="utf-8")
+    assert privacy_check.env_secrets(tmp_path) == {"LLM_API_KEY": odd}
+    assert privacy_check.find_secrets("AQ" + "." + "Ab1_" * 10) == ["API key"]
