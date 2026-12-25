@@ -1,6 +1,8 @@
 export type Insight = {
   mode: "ai" | "keywords";
   model?: string;
+  /** Day the AI read the documents and news; it isn't rerun on every refresh. */
+  as_of?: string;
   headline: string;
   sentiment: "positive" | "neutral" | "negative" | "mixed" | null;
   thesis_change: boolean;

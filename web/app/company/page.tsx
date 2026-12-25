@@ -18,6 +18,11 @@ const SOURCE_LABEL: Record<string, string> = {
   filing: "Filing",
 };
 
+const shortDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+/** Results, transcripts and filings published after the AI insight was written. */
+const newerDocs = (c: Company, since: string) => c.documents.filter((d) => d.kind !== "annual" && d.date > since);
+
 export default function CompanyPage() {
   return (
     <Suspense fallback={<p className="muted">Loading…</p>}>
@@ -93,8 +98,19 @@ function CompanyView() {
           <div className="card">
             <h2>
               {ins?.mode === "ai" ? "AI insight" : "Highlights"}{" "}
-              <span className="muted small">({ins?.model ?? "none"})</span>
+              <span className="muted small">
+                ({ins?.model ?? "none"}
+                {ins?.as_of ? `, written ${shortDate(ins.as_of)}` : ""})
+              </span>
             </h2>
+            {ins?.mode === "ai" && ins.as_of && newerDocs(c, ins.as_of).length > 0 && (
+              <p className="banner">
+                <b>Doesn&apos;t cover the latest documents:</b>{" "}
+                {newerDocs(c, ins.as_of)
+                  .map((d) => `${d.title} (${shortDate(d.date)})`)
+                  .join(", ")}
+              </p>
+            )}
             {!ins ? (
               <p className="muted">No insight yet.</p>
             ) : (

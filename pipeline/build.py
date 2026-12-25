@@ -248,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
             prev_insight = prev.get("insight") or {}
             if args.no_ai and prev_insight.get("mode") == "ai":  # keep the last AI analysis instead of downgrading to keywords
                 r["insight"] = prev_insight
+            elif (r["insight"] or {}).get("mode") == "ai":
+                r["insight"]["as_of"] = today.isoformat()
         elif path.exists():
             prev = json.loads(path.read_text(encoding="utf-8"))
             r = {"docs": prev.get("documents", []), "insight": prev.get("insight")} | {k: prev.get(k, []) for k in ("filings", "news", "notes", "errors")}

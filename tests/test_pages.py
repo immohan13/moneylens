@@ -349,3 +349,16 @@ def test_sign_in_page_on_a_phone(app):
     page.get_by_role("button", name="Sign in").wait_for()
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
     assert page.get_by_role("button", name="Continue with Google").count() == 0  # not set up here
+
+
+def test_ai_insight_shows_its_age_and_what_it_missed(app):
+    path = app.web / "data" / "companies" / "US-AAPL.json"
+    company = json.loads(path.read_text(encoding="utf-8"))
+    company["insight"] = {"mode": "ai", "model": "test model", "as_of": "2026-06-15", "headline": "Solid quarter", "sentiment": "positive", "thesis_change": False, "key_points": [], "red_flags": [], "watch": []}
+    doc = {"kind": "earnings", "url": "https://example.com/x", "source": "sec", "snippets": []}
+    company["documents"] = [{**doc, "title": "Third quarter results", "date": "2026-07-30"}, {**doc, "title": "Second quarter results", "date": "2026-04-30"}]
+    path.write_text(json.dumps(company), encoding="utf-8")
+    page = app.open("/company/?id=US-AAPL")
+    page.get_by_text("written Jun 15, 2026").wait_for()
+    notice = page.locator(".banner").inner_text()
+    assert "Third quarter results (Jul 30, 2026)" in notice and "Second quarter" not in notice
