@@ -74,6 +74,8 @@ def test_no_broken_values_or_repeated_axis_labels_on_any_tab(app):
             chart.locator(".recharts-yAxis-tick-labels text").first.wait_for()
             labels = chart.locator(".recharts-yAxis-tick-labels text").all_text_contents()
             assert len(labels) == len(set(labels)), (tab, labels)
+            months = chart.locator(".recharts-xAxis-tick-labels text").all_text_contents()
+            assert len(months) >= 3 and len(months) == len(set(months)), (tab, months)  # weekly points used to give "Jan Jan Feb Mar Mar"
 
 
 def _height(locator) -> float:

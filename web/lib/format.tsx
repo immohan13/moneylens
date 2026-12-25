@@ -82,3 +82,6 @@ export const ago = (iso: string | null | undefined) => {
   const d = Math.round(h / 24);
   return d < 60 ? `${d}d ago` : new Date(iso).toLocaleDateString();
 };
+
+/** The first date of each new month, so a chart's axis names every month once. The month the data starts in is left out. */
+export const monthStarts = (dates: string[]) => dates.filter((d, i) => i > 0 && d.slice(0, 7) !== dates[i - 1].slice(0, 7));

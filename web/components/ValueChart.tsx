@@ -1,12 +1,12 @@
 "use client";
 
 import { Area, AreaChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { money, moneyBig, pct } from "@/lib/format";
+import { money, moneyBig, monthStarts, pct } from "@/lib/format";
 
 export type Point = { date: string; value: number };
 
 const short = (v: number) => (Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e4 ? `$${Math.round(v / 1e3)}k` : `$${Math.round(v).toLocaleString("en-US")}`);
-const month = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-US", { month: "short" });
+const month = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-US", { month: "short", ...(d.slice(5, 7) === "01" && { year: "numeric" }) });
 
 export function ValueChart({ points, title, proxy }: { points: Point[]; title: string; proxy?: string }) {
   if (points.length < 4) return null;
@@ -37,7 +37,7 @@ export function ValueChart({ points, title, proxy }: { points: Point[]; title: s
               </linearGradient>
             </defs>
             <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
+            <XAxis dataKey="date" ticks={monthStarts(points.map((p) => p.date))} tickFormatter={month} minTickGap={12} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <YAxis tickFormatter={short} width={56} domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <Tooltip
               contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow)" }}
@@ -97,7 +97,7 @@ export function BalanceChart({ points, title, proxy }: { points: BalancePoint[];
               </linearGradient>
             </defs>
             <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="date" tickFormatter={month} minTickGap={40} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
+            <XAxis dataKey="date" ticks={monthStarts(points.map((p) => p.date))} tickFormatter={month} minTickGap={12} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <YAxis tickFormatter={short} width={56} domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <Tooltip
               contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow)" }}

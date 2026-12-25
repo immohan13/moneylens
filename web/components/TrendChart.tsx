@@ -1,7 +1,7 @@
 "use client";
 
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { moneyBig } from "@/lib/format";
+import { moneyBig, monthStarts } from "@/lib/format";
 
 export type Series = { key: string; label: string; color: string; note?: string; dashed?: boolean };
 
@@ -33,7 +33,7 @@ export function TrendChart({ title, subtitle, points, series, today, fromZero = 
         <ResponsiveContainer>
           <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(t) => day(t, { month: "short", year: "2-digit" })} minTickGap={48} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
+            <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} ticks={monthStarts(points.map((p) => p.date)).map(time)} tickFormatter={(t) => day(t, { month: "short", year: "2-digit" })} minTickGap={48} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <YAxis tickFormatter={short} width={60} domain={[fromZero ? 0 : "auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <Tooltip
               contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow)" }}
