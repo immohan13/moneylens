@@ -166,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     log.info("%d holdings, AI: %s", len(holdings), llm.label)
 
     quotes, usd_inr = fetch_quotes(holdings)
+    warnings += prices.behind(quotes, holdings)
     securities: dict[str, list[Holding]] = {}
     for h in holdings:
         securities.setdefault(h.id, []).append(h)

@@ -98,13 +98,13 @@ def _with_live(s: pd.Series | None, live: dict | None) -> dict | None:
     return {**_quote_from_series(s), "prev_close": prev}
 
 
-def settle_day_changes(quotes: dict[str, dict], markets: dict[str, str]) -> None:
+def settle_day_changes(quotes: dict[str, dict], markets: dict[str, str], known: dict[str, str] | None = None) -> None:
     """Count a day change only for prices from their market's latest session.
 
     Funds are priced hours after the close, some stocks don't trade every day and some prices are typed in. Their last
     change belongs to an earlier day, so until a new price arrives their change for the latest day is zero.
     """
-    latest: dict[str, str] = {}
+    latest = dict(known or {})  # sessions known to have happened even if no price here is from them
     for hid, q in quotes.items():
         if q.get("as_of") and q["source"] != "manual":
             latest[markets[hid]] = max(latest.get(markets[hid], ""), q["as_of"])
@@ -166,7 +166,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
 
     quotes: dict[str, dict] = {}
     live = live_quotes(sorted({h.yf_symbol for h in holdings if h.yf_symbol}))
-    newest_in = max((q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))), default="")
+    newest_in = max([q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))] + [_bse_session(holdings)])
     for h in holdings:
         if h.manual_price is not None and not h.yf_symbol:
             quotes[h.id] = {"price": h.manual_price, "prev_close": h.manual_prev_close or h.manual_price, "as_of": h.manual_price_date, "spark": [], "source": "manual"}
@@ -186,8 +186,29 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
             continue
         q["source"] = q.get("source", "yahoo")
         quotes[h.id] = q
-    settle_day_changes(quotes, {h.id: h.market for h in holdings})
+    settle_day_changes(quotes, {h.id: h.market for h in holdings}, {"IN": newest_in})
     return quotes, usd_inr or 92.0
+
+
+def _bse_session(holdings: list[Holding]) -> str:
+    """India's latest session according to BSE, so a gap in Yahoo's data can't go unnoticed. Empty if BSE doesn't answer."""
+    for h in [h for h in holdings if h.market == "IN" and h.asset_type == "equity"][:3]:
+        q = _bse_quote(h)
+        if q and q["as_of"]:
+            return q["as_of"]
+    return ""
+
+
+def behind(quotes: dict[str, dict], holdings: list[Holding]) -> list[str]:
+    """Warnings for the dashboard when many of a market's prices are older than its latest session."""
+    out = []
+    for market, label in (("US", "US"), ("IN", "India")):
+        listed = {h.id for h in holdings if h.market == market and h.manual_price is None and h.id in quotes}
+        old = [i for i in listed if quotes[i]["late"]]
+        if len(old) > max(3, 0.1 * len(listed)):
+            day = max(quotes[i]["as_of"] for i in old)
+            out.append(f"{len(old)} of {len(listed)} {label} prices are still from {day}. They're left out of today's change; refresh again later.")
+    return out
 
 
 def _bse_quote(h: Holding) -> dict | None:

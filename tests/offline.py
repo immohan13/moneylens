@@ -119,6 +119,7 @@ def main(home: str, out: str, cache: str) -> int:
     requests.Session.request = offline
     yf.download = _download
     prices.live_quotes = _live
+    prices._bse_session = lambda holdings: ""
     build.find_documents = lambda h: ([], [], [])
     build.fetch_news = lambda h: []
     return build.main(["--no-docs", "--no-ai"])

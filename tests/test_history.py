@@ -1,3 +1,5 @@
+import pytest
+
 from pipeline.history import balance_history, value_history
 from pipeline.holdings import Holding
 
@@ -88,3 +90,27 @@ def test_only_the_latest_session_counts_as_todays_change():
     change = {k: q["price"] - q["prev_close"] for k, q in quotes.items()}
     assert change == {"us": 10.0, "fund": 0.0, "in": 10.0, "bond": 0.0, "undated": 10.0}  # each market keeps its own calendar
     assert [k for k, q in quotes.items() if q["late"]] == ["fund", "bond"]
+
+
+@pytest.mark.parametrize("bse_works", [True, False])
+def test_india_when_live_quotes_fail(monkeypatch, bse_works):
+    import pandas as pd
+
+    from pipeline import prices
+
+    held = [Holding("P", f"S{i}", "NSE", "S", 1, 1.0, None) for i in range(5)] + [Holding("P", "AAA", "US", "A", 1, 1.0, None)]
+    days = pd.to_datetime(["2026-12-22", "2026-12-23", "2026-12-24"])
+    table = {("Close", h.yf_symbol): [90.0, 100.0, None if h.market == "IN" else 101.0] for h in held} | {("Close", "INR=X"): [90.0] * 3}
+    monkeypatch.setattr(prices.yf, "download", lambda *a, **k: pd.DataFrame(table, index=days))
+    monkeypatch.setattr(prices, "live_quotes", lambda symbols: {})
+    monkeypatch.setattr(prices, "_bse_session", lambda holdings: "2026-12-24")  # BSE says the market traded
+    fresh = {"price": 97.0, "prev_close": 100.0, "as_of": "2026-12-24", "spark": [], "source": "bse"}
+    monkeypatch.setattr(prices, "_bse_quote", lambda h: dict(fresh) if bse_works else None)
+    quotes, _ = prices.fetch_quotes(held)
+    changes = {quotes[h.id]["price"] - quotes[h.id]["prev_close"] for h in held if h.market == "IN"}
+    warnings = prices.behind(quotes, held)
+    if bse_works:
+        assert changes == {-3.0} and warnings == []
+    else:
+        assert changes == {0.0}  # never the day before's +10
+        assert len(warnings) == 1 and "5 of 5 India prices are still from 2026-12-23" in warnings[0]
