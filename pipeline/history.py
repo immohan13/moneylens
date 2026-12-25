@@ -44,8 +44,8 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
 def balance_history(holdings: list[Holding], quotes: dict[str, dict]) -> dict[str, list[dict]]:
     """Weekly balance and money paid in, for accounts of regular contributions (401k, 529).
 
-    Uses the units held on each date, so it matches a plan statement's balance chart. Only portfolios made up
-    entirely of funds with a full contribution record and a price history are included.
+    Uses the units held on each date, so it matches a plan statement's balance chart. Included are portfolios that hold
+    a fund and have a full record of dated purchases for everything in them, so a gifted stock doesn't hide the chart.
     """
     by_portfolio: dict[str, list[Holding]] = {}
     for h in holdings:
@@ -53,17 +53,23 @@ def balance_history(holdings: list[Holding], quotes: dict[str, dict]) -> dict[st
     out = {}
     for name, hs in by_portfolio.items():
         hists = [(quotes.get(h.id) or {}).get("hist") for h in hs]
-        if not all(h.asset_type == "fund" and h.lots_complete and hist and all(l.get("date") for l in h.lots) for h, hist in zip(hs, hists)):
+        if not any(h.exchange == "FUND" for h in hs) or not all(h.lots_complete and hist and all(l.get("date") for l in h.lots) for h, hist in zip(hs, hists)):
             continue
         points = []
-        for d in sorted(set.intersection(*(set(hist) for hist in hists))):
+        for d in sorted(set().union(*hists)):
             value = paid = 0.0
+            priced = True
             for h, hist in zip(hs, hists):
-                for lot in h.lots:
-                    if lot["date"] <= d:
-                        sign = -1 if lot["type"] in ("SELL", "SOLD") else 1
-                        value += sign * float(lot["shares"]) * hist[d]
-                        paid += sign * float(lot["shares"]) * float(lot["price"])
+                held = [(-1 if lot["type"] in ("SELL", "SOLD") else 1, lot) for lot in h.lots if lot["date"] <= d]
+                if not held:
+                    continue  # not bought yet, so a stock that listed later needs no price here
+                if d not in hist:
+                    priced = False
+                    break
+                value += sum(sign * float(lot["shares"]) for sign, lot in held) * hist[d]
+                paid += sum(sign * float(lot["shares"]) * float(lot["price"]) for sign, lot in held)
+            if not priced:
+                continue
             if paid:
                 points.append({"date": d, "value": round(value, 2), "paid": round(paid, 2)})
         if len(points) > 3:

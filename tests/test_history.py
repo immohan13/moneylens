@@ -168,3 +168,14 @@ def test_nse_quote_reading_and_giving_up_during_an_outage(monkeypatch):
     asked.clear()
     monkeypatch.setattr(nse.requests, "post", down)
     assert nse.quotes([f"S{i}" for i in range(60)]) == {} and len(asked) < 12
+
+
+def test_gifted_stock_joins_the_balance_chart_from_the_day_it_arrives():
+    fund = Holding("Plan", "FND", "FUND", "F", 10, None, 50.0, asset_type="fund", lots=[{"date": "2026-01-01", "type": "BUY", "shares": 10, "price": 5.0}], lots_complete=True)
+    gift = Holding("Plan", "GFT", "US", "G", 2, None, 40.0, lots=[{"date": "2026-01-20", "type": "BUY", "shares": 2, "price": 20.0}], lots_complete=True)
+    weeks = ["2026-01-02", "2026-01-09", "2026-01-16", "2026-01-23"]
+    quotes = {fund.id: {"hist": dict.fromkeys(weeks, 5.0)}, gift.id: {"hist": dict.fromkeys(weeks[2:], 25.0)}}  # it listed in week 3
+    points = balance_history([fund, gift], quotes)["Plan"]
+    assert [(p["value"], p["paid"]) for p in points] == [(50.0, 50.0)] * 3 + [(100.0, 90.0)]
+    trades = Holding("Stocks", "GFT", "US", "G", 2, None, 40.0, lots=gift.lots, lots_complete=True)
+    assert "Stocks" not in balance_history([trades], quotes)  # an ordinary stock tab keeps its usual chart
