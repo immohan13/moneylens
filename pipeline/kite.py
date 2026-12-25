@@ -207,9 +207,13 @@ def plan(rows: list[dict], existing: list[dict]) -> list[dict]:
     india = {h["symbol"].upper(): h for h in existing if (h.get("exchange") or "").upper() in INDIA}
     # Rows stored by BSE scrip code are the same stock Zerodha may list under its NSE symbol.
     by_isin = {_bse_isin(s): s for s in india if s.isdigit()}
+    # The other way round: an account may list by scrip code what the portfolio holds under its NSE symbol.
+    by_code = {h["bse_code"].strip(): s for s, h in india.items() if (h.get("bse_code") or "").strip()}
     matched, items = set(), []
     for r in rows:
         sym, exch = re.sub(r"-(EQ|BE|BZ)$", "", r["symbol"]), r["exchange"]
+        if sym not in india and sym in by_code:
+            sym = by_code[sym]
         if sym not in india and r["isin"]:
             stored = by_isin.get(r["isin"])
             code = _bse_code(r["isin"]) if exch == "BSE" and not stored else None

@@ -195,3 +195,12 @@ def test_stock_bought_on_bse_uses_nse_symbol_when_dual_listed(monkeypatch):
     monkeypatch.setattr(kite, "_last_close", closes.get)
     rows = [{"symbol": s, "exchange": "BSE", "isin": f"INE{s}", "quantity": 1.0, "avg_cost": 1.0, "today": 0.0} for s in ("DUAL", "ONLY", "CLASH")]
     assert {(i["symbol"], i["exchange"]) for i in kite.plan(rows, [])} == {("DUAL", "NSE"), ("500002", "BSE"), ("500003", "BSE")}
+
+
+def test_stock_listed_by_bse_code_is_not_added_a_second_time(monkeypatch):
+    monkeypatch.setattr(kite, "_bse_isin", lambda code: None)
+    monkeypatch.setattr(kite, "_bse_code", lambda isin: None)
+    held = [{"symbol": "DUAL", "exchange": "NSE", "name": "Dual Ltd", "quantity": "10", "bse_code": "500001"}]
+    accounts = [[{"symbol": "500001", "exchange": "BSE", "isin": "INEDUAL", "quantity": 10.0, "avg_cost": 100.0, "today": 0.0}], [{"symbol": "500001", "exchange": "BSE", "isin": "INEDUAL", "quantity": 5.0, "avg_cost": 160.0, "today": 0.0}]]
+    items = kite.plan(kite.merge_accounts(accounts), held)
+    assert [(i["symbol"], i["exchange"], i["status"], i["quantity"], i["avg_cost"]) for i in items] == [("DUAL", "NSE", "changed", 15.0, 120.0)]

@@ -65,6 +65,18 @@ def test_session_missing_from_the_daily_list_comes_from_the_live_quote():
     assert _with_live(None, live)["price"] == 97.0 and _with_live(None, None) is None
 
 
+def test_previous_close_survives_the_evening_rollover_and_missing_days():
+    import pandas as pd
+
+    from pipeline.prices import _with_live
+
+    daily = pd.Series([90.0, 100.0, 104.0], index=pd.to_datetime(["2026-12-22", "2026-12-23", "2026-12-24"]))
+    rolled = {"date": "2026-12-24", "price": 104.0, "prev_close": 104.0}  # gold, hours after it settled
+    assert _with_live(daily, rolled)["prev_close"] == 100.0
+    gap = {"date": "2026-12-24", "price": 104.0, "prev_close": 101.0}
+    assert _with_live(daily.drop(pd.Timestamp("2026-12-23")), gap)["prev_close"] == 101.0  # not the close from two days earlier
+
+
 def test_only_the_latest_session_counts_as_todays_change():
     from pipeline.prices import settle_day_changes
 

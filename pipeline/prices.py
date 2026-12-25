@@ -86,9 +86,16 @@ def _with_live(s: pd.Series | None, live: dict | None) -> dict | None:
     s = pd.Series(dtype=float, index=pd.DatetimeIndex([])) if s is None else s.dropna()
     if not live or (len(s) and live["date"] < s.index[-1].strftime("%Y-%m-%d")):
         return _quote_from_series(s)
+    day = pd.Timestamp(live["date"])
+    before = s[s.index < day]
+    prev = live["prev_close"]
+    # The quote's own previous close becomes today's close some time after futures settle, so prefer the daily list
+    # when it has the weekday before. If it doesn't (a holiday, or another missing session), the quote knows better.
+    if len(before) and (before.index[-1] == day - pd.offsets.BDay(1) or prev == live["price"]):
+        prev = float(before.iloc[-1])
     s = s.copy()
-    s.loc[pd.Timestamp(live["date"])] = live["price"]
-    return {**_quote_from_series(s), "prev_close": live["prev_close"]}
+    s.loc[day] = live["price"]
+    return {**_quote_from_series(s), "prev_close": prev}
 
 
 def settle_day_changes(quotes: dict[str, dict], markets: dict[str, str]) -> None:
