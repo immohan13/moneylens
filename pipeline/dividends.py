@@ -13,6 +13,7 @@ from pathlib import Path
 from . import bse, returns
 from .config import HOME, cache_get, cache_put
 from .holdings import Holding
+from .networth import add_months
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +67,17 @@ def fetch_per_share(holdings: list[Holding]) -> dict[str, dict[str, float]]:
     return {hid: next((known[t] for t in ts if known.get(t)), {}) for hid, ts in wanted.items()}
 
 
+def interest_payments(h: Holding, today: date) -> dict[str, float]:
+    """{ex-date: interest per unit} for a bond that pays every six months from its issue date, like the payouts of a stock."""
+    if not (h.interest and h.first_buy):
+        return {}
+    out, issued, k = {}, date.fromisoformat(h.first_buy), 1
+    while (paid := add_months(issued, 6 * k)) <= today:
+        out[(paid - timedelta(days=PAY_DAYS)).isoformat()] = h.interest / 2
+        k += 1
+    return out
+
+
 def _shares_before(h: Holding, ex: date) -> float | None:
     """Shares owned going into the ex-date, or None when purchase dates are unknown."""
     if not (h.lots and h.lots_complete):
@@ -87,7 +99,7 @@ def summarize(holdings: list[Holding], per_share: dict[str, dict[str, float]], r
             mine = [r for r in rec if r["symbol"] == h.symbol.upper()]
             gross = sum(r["amount"] for r in mine)
             keep = (1 - sum(r["withheld"] for r in mine) / gross if gross else 1.0) / (usd_inr if h.currency == "INR" else 1.0)
-            for ex_s, per in per_share.get(h.id, {}).items():
+            for ex_s, per in (interest_payments(h, today) or per_share.get(h.id, {})).items():
                 ex = date.fromisoformat(ex_s)
                 recent = ex > today - YEAR
                 if recent:

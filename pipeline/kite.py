@@ -408,7 +408,17 @@ class Connection:
                 warnings += [f"{acc.id}: {w}" for w in acc.warnings]
             self._save()
             _, holdings = manage._read_csv(manage._paths(root)["holdings"], manage.HOLDINGS_HEADER)
-            items = plan(merge_accounts([a.rows for a in chosen]), [h for h in holdings if h["portfolio"] == portfolio])
+            here = [h for h in holdings if h["portfolio"] == portfolio]
+            # Gold bonds may be kept in another tab, e.g. with other gold; adding them here too would count them twice.
+            elsewhere = {h["symbol"].upper(): h for h in holdings if h["portfolio"] != portfolio and h.get("type") == "commodity"}
+            for h in here:
+                elsewhere.pop(h["symbol"].upper(), None)
+            merged = merge_accounts([a.rows for a in chosen])
+            for r in merged:
+                h = elsewhere.get(r["symbol"])
+                if h and abs(float(h["quantity"]) - r["quantity"]) > 0.01:
+                    warnings.append(f"{r['symbol']}: these accounts hold {r['quantity']:g} but your {h['portfolio']} tab has {float(h['quantity']):g}; change it there")
+            items = plan([r for r in merged if r["symbol"] not in elsewhere], here)
             fewer = sum(i["status"] == "missing" or (i["status"] == "changed" and i["quantity"] < i["old_quantity"]) for i in items)
             self.plans = {portfolio: items}
             return {"portfolio": portfolio, "accounts": [a.id for a in chosen], "items": items, "warnings": warnings, "fewer": fewer}

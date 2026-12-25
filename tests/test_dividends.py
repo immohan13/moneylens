@@ -41,3 +41,17 @@ def test_xirr_with_dividends_is_higher():
     h = _holding("P", "AAA", 10, lots=[("2025-12-24", "BUY", 10)])
     flows = {h.key: ([(date(2025, 12, 24), -100.0), (TODAY, 100.0)], False)}
     assert abs(summarize([h], {h.id: {"2026-06-01": 1.0}}, [], flows, 80.0, TODAY)["P"]["xirr_pct"] - 10.6) < 0.5
+
+
+def test_gold_bond_interest_is_paid_every_six_months_from_issue():
+    from datetime import date
+
+    from pipeline.dividends import interest_payments, summarize
+    from pipeline.holdings import Holding
+
+    bond = Holding("Gold", "BOND", "NSE", "Gold bond", 10, 4000.0, None, asset_type="commodity", first_buy="2024-08-31", interest=90.0)
+    today = date(2026, 3, 1)
+    assert list(interest_payments(bond, today).values()) == [45.0] * 3  # Feb and Aug 2025, Feb 2026
+    d = summarize([bond], {}, [], {}, 90.0, today)["Gold"]
+    assert (d["received"], d["forward"], d["since"], d["recorded"]) == (15.0, 10.0, "2025-02-28", False)
+    assert interest_payments(Holding("Gold", "BAR", "COMMODITY", "Bar", 1, 1.0, None), today) == {}

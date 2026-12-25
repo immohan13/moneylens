@@ -204,3 +204,16 @@ def test_stock_listed_by_bse_code_is_not_added_a_second_time(monkeypatch):
     accounts = [[{"symbol": "500001", "exchange": "BSE", "isin": "INEDUAL", "quantity": 10.0, "avg_cost": 100.0, "today": 0.0}], [{"symbol": "500001", "exchange": "BSE", "isin": "INEDUAL", "quantity": 5.0, "avg_cost": 160.0, "today": 0.0}]]
     items = kite.plan(kite.merge_accounts(accounts), held)
     assert [(i["symbol"], i["exchange"], i["status"], i["quantity"], i["avg_cost"]) for i in items] == [("DUAL", "NSE", "changed", 15.0, 120.0)]
+
+
+def test_gold_bond_kept_in_another_tab_is_not_added_again(tmp_path):
+    (tmp_path / "holdings.csv").write_text("portfolio,symbol,exchange,name,quantity,avg_cost,type\nP,INFY,NSE,Infosys,10,1000,\nGold,BOND-GB,NSE,Gold bond,5,4000,commodity\n", encoding="utf-8")
+    conn = kite.Connection(tmp_path / "accounts.json")
+    rows = [{"symbol": s, "exchange": "NSE", "isin": "", "quantity": q, "avg_cost": 1000.0, "today": 0.0} for s, q in (("INFY", 10.0), ("BOND-GB", 5.0))]
+    conn.accounts["A"] = kite.Account("A", "file", rows, [], "2026-01-01T00:00")
+    p = conn.preview("P", ["A"], root=tmp_path)
+    assert [(i["symbol"], i["status"]) for i in p["items"]] == [("INFY", "same")] and p["warnings"] == []
+    rows[1]["quantity"] = 8.0
+    conn.accounts["A"] = kite.Account("A", "file", rows, [], "2026-01-01T00:00")
+    p = conn.preview("P", ["A"], root=tmp_path)
+    assert len(p["items"]) == 1 and "hold 8 but your Gold tab has 5" in p["warnings"][0]
