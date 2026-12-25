@@ -74,9 +74,10 @@ def foundry_endpoint(alias: str) -> tuple[str, str] | None:
 class LLM:
     def __init__(self, disabled: bool = False):
         self.provider = os.getenv("LLM_PROVIDER", "").strip().lower()
-        # Several models may be listed, separated by commas: the next one takes over when one's daily free limit is used up.
+        # Several models may be listed, separated by commas: the next one takes over when one is busy or its daily free limit is used up.
         self.models = [m.strip() for m in os.getenv("LLM_MODEL", "").split(",") if m.strip()]
         self.model = self.models[0] if self.models else ""
+        self._usable = list(self.models)
         self.base_url = os.getenv("LLM_BASE_URL", "").strip() or None
         api_key = os.getenv("LLM_API_KEY", "").strip()
         self.min_interval = float(os.getenv("LLM_MIN_INTERVAL", "0"))
@@ -97,7 +98,7 @@ class LLM:
         if self.enabled:
             from openai import OpenAI
 
-            self.client = OpenAI(base_url=self.base_url, api_key=api_key or "not-needed", timeout=420 if local else 180, max_retries=0 if local else 4)
+            self.client = OpenAI(base_url=self.base_url, api_key=api_key or "not-needed", timeout=420 if local else 120, max_retries=0)
 
     @property
     def label(self) -> str:
@@ -110,16 +111,18 @@ class LLM:
         """Every name an insight from this setup may carry."""
         return [self.label] if self.provider == "foundry" else self.models
 
-    def _next_model(self, used: str) -> bool:
-        """Move on from a model whose limit is used up. False when none is left."""
+    def _set_aside(self, used: str, for_good: bool) -> bool:
+        """Drop a model whose daily limit is used up, or move a busy one to the back. False when none is left."""
         with self._lock:
-            if self.model != used:
-                return True  # another request already moved on
-            i = self.models.index(used) + 1 if used in self.models else len(self.models)
-            if i >= len(self.models):
+            if used in self._usable and (for_good or used == self.model):
+                self._usable.remove(used)
+                if not for_good:
+                    self._usable.append(used)
+            if not self._usable:
                 return False
-            self.model = self.models[i]
-            log.info("AI: %s has reached its limit; using %s", used, self.model)
+            if self.model != self._usable[0]:
+                self.model = self._usable[0]
+                log.info("AI: %s %s; using %s", used, "has reached its daily limit" if for_good else "is busy", self.model)
             return True
 
     def json(self, system: str, user: str, cache_on: str | None = None, max_tokens: int | None = None) -> dict | None:
@@ -135,11 +138,11 @@ class LLM:
             return self._call(key, system, user, max_tokens or (900 if self.local else 8000))
 
     def _call(self, key: str, system: str, user: str, max_tokens: int) -> dict | None:
-        from openai import APITimeoutError, RateLimitError
+        from openai import APIConnectionError, InternalServerError, RateLimitError
 
-        attempts = [True, False]
-        while attempts:
-            json_mode, model = attempts.pop(0), self.model
+        json_mode, busy = True, 0
+        while True:
+            model = self.model
             try:
                 if self.min_interval:
                     with self._lock:
@@ -160,17 +163,31 @@ class LLM:
                     data["_model"] = model
                     cache_put("llm", key, data)
                     return data
-            except APITimeoutError:
-                log.warning("LLM call timed out; skipping retry in plain mode")
-                return None
-            except RateLimitError:  # still refused after the client's own retries
-                if not self._next_model(model):
-                    log.warning("AI: the limit of every configured model is used up")
+            except (APIConnectionError, InternalServerError, RateLimitError) as e:  # includes timeouts
+                if self.local:
+                    log.warning("LLM call failed: %s", type(e).__name__)
                     return None
-                attempts = [True, False]
+                used_up = isinstance(e, RateLimitError) and _DAILY_LIMIT.search(e.response.text)
+                if not self._set_aside(model, for_good=bool(used_up)):
+                    log.warning("AI: the daily limit of every configured model is used up")
+                    return None
+                if not used_up:
+                    # Busy replies count towards a free plan's daily limit, so only a few tries, with a pause after each round.
+                    busy += 1
+                    if busy >= 2 * len(self.models):
+                        log.warning("AI: every configured model is busy")
+                        return None
+                    if busy % len(self._usable) == 0:
+                        time.sleep(20)
+                continue
             except Exception as e:  # noqa: BLE001
                 log.warning("LLM call failed (%s): %s", "json mode" if json_mode else "plain", (str(e).replace(self._secret, "***") if self._secret else str(e))[:300])
-        return None
+            if not json_mode:
+                return None
+            json_mode = False
+
+
+_DAILY_LIMIT = re.compile(r"per ?day|insufficient_quota", re.I)
 
 
 def _parse_json(text: str) -> dict | None:

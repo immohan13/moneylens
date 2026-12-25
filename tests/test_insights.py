@@ -1,3 +1,7 @@
+from types import SimpleNamespace
+
+import pytest
+
 from pipeline.insights import LLM, portfolio_digest
 
 TASTE = {"profile": "", "topics": {}}
@@ -32,8 +36,6 @@ def test_movers_are_top_three_gainers_and_losers():
 
 
 def test_ai_service_only_gets_public_information():
-    from types import SimpleNamespace
-
     from pipeline.insights import _llm_company
 
     sent = []
@@ -86,33 +88,56 @@ def test_ai_run_is_capped_and_stops_when_the_service_does(monkeypatch):
     assert sorted(insights.write_insights(None, TASTE, waiting, 8, "2026-12-24")) == [str(i) for i in range(8)]
 
 
-def test_next_model_takes_over_when_a_free_limit_is_used_up(monkeypatch, tmp_path):
-    from types import SimpleNamespace
+@pytest.fixture
+def hosted(monkeypatch, tmp_path):
+    """An LLM with two hosted models. `hosted.state` maps a model to the error it gives; `hosted.asked` lists the calls."""
+    import openai
+    from openai import _base_client
 
-    from openai import RateLimitError
+    from pipeline import config, insights
 
-    from pipeline import config
-
-    class Full(RateLimitError):
-        def __init__(self):
-            Exception.__init__(self, "limit")
+    httpx = getattr(_base_client, "httpx2", None) or _base_client.httpx  # whichever this version of the library uses
 
     monkeypatch.setattr(config, "CACHE", tmp_path)
     for name, value in {"LLM_PROVIDER": "", "LLM_MODEL": "best, second", "LLM_API_KEY": "test", "LLM_BASE_URL": "https://example.com/v1", "LLM_MIN_INTERVAL": "0"}.items():
         monkeypatch.setenv(name, value)
-    llm = LLM()
-    asked, full = [], {"best"}
+    llm, request = LLM(), httpx.Request("POST", "https://example.com/v1")
+    llm.state, llm.asked, llm.pauses = {}, [], []
+    monkeypatch.setattr(insights.time, "sleep", llm.pauses.append)
+
+    def refuse(kind):
+        if kind == "hangs":
+            return openai.APITimeoutError(request)
+        status, text = {"busy": (503, "high demand"), "minute": (429, "GenerateRequestsPerMinute"), "day": (429, "GenerateRequestsPerDayPerProjectPerModel")}[kind]
+        error = openai.InternalServerError if status == 503 else openai.RateLimitError
+        return error("no", response=httpx.Response(status, text=text, request=request), body=None)
 
     def create(model, **_):
-        asked.append(model)
-        if model in full:
-            raise Full
+        llm.asked.append(model)
+        if model in llm.state:
+            raise refuse(llm.state[model])
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"headline": "h"}'))])
 
     llm.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-    assert llm.json("s", "one")["_model"] == "second" and asked == ["best", "second"]
-    assert llm.json("s", "two")["_model"] == "second" and asked[-1:] == ["second"] and len(asked) == 3  # doesn't try the full one again
-    assert llm.json("s", "one")["_model"] == "second" and len(asked) == 3  # remembered
-    full.add("second")
-    assert llm.json("s", "three") is None
-    assert llm.labels == ["best", "second"]
+    return llm
+
+
+def test_next_model_takes_over_when_a_free_limit_is_used_up(hosted):
+    hosted.state = {"best": "day"}
+    assert hosted.json("s", "one")["_model"] == "second" and hosted.asked == ["best", "second"]
+    assert hosted.json("s", "two")["_model"] == "second" and len(hosted.asked) == 3  # doesn't try the full one again
+    assert hosted.json("s", "one")["_model"] == "second" and len(hosted.asked) == 3  # remembered
+    hosted.state["second"] = "day"
+    assert hosted.json("s", "three") is None
+    assert hosted.labels == ["best", "second"]
+
+
+@pytest.mark.parametrize("problem", ["busy", "hangs", "minute"])
+def test_a_busy_model_is_passed_over_without_wasting_requests(hosted, problem):
+    hosted.state = {"best": problem}
+    assert hosted.json("s", "one")["_model"] == "second" and hosted.asked == ["best", "second"]
+    hosted.state = {"second": "day"}
+    assert hosted.json("s", "two")["_model"] == "best"  # comes back once the other is used up
+    hosted.asked.clear()
+    hosted.state = {"best": problem}
+    assert hosted.json("s", "three") is None and len(hosted.asked) == 4 and hosted.pauses  # gives up after a few tries

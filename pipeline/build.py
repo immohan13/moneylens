@@ -177,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     # With --ai-new, everything is built without AI first; `writer` then handles the few stocks that need it.
     writer, llm = (llm, LLM(disabled=True)) if args.ai_new and llm.enabled else (None, llm)
     keep_ai = args.no_ai or args.ai_new is not None
-    log.info("%d holdings, AI: %s", len(holdings), llm.label)
+    log.info("%d holdings, AI: %s", len(holdings), f"{writer.label}, for new results at the end" if writer else llm.label)
 
     quotes, usd_inr = fetch_quotes(holdings)
     warnings += prices.fill_from_last_time(quotes, holdings, _last_quote) + prices.behind(quotes, holdings)
