@@ -91,8 +91,8 @@ def _download(symbols, period="1y", actions=False, **_):
             paid = {np.datetime64(pd.offsets.BDay().rollback(pd.Timestamp(d)), "ns"): v for d, v in DIVIDENDS.get(s, {}).items()}
             table["Dividends", s] = [paid.get(np.datetime64(d, "ns"), 0.0) for d in days]
     df = pd.DataFrame(table, index=days)
-    # As happens for real during the US day: Yahoo's daily list doesn't have India's latest session yet.
-    df.loc[days[-1], [c for c in df.columns if c[1].endswith(".NS") and c[0] != "Dividends"]] = np.nan
+    # As happens for real: Yahoo's daily list can lack the latest session, for Indian stocks and for US benchmarks.
+    df.loc[days[-1], [c for c in df.columns if c[1].endswith((".NS", "SPY")) and c[0] != "Dividends"]] = np.nan
     return df
 
 

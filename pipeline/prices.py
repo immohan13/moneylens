@@ -120,6 +120,18 @@ def _completed_days(s: pd.Series) -> pd.Series:
     return s if now.hour >= 16 else s[s.index.strftime("%Y-%m-%d") < now.strftime("%Y-%m-%d")]
 
 
+def _extend(adjusted: pd.Series, close: pd.Series, live: dict | None) -> pd.Series:
+    """A benchmark's daily series with its latest session added from the live quote when the daily list lacks it."""
+    adjusted, close = adjusted.dropna(), close.dropna()
+    if not live or not len(adjusted) or not len(close) or live["date"] <= adjusted.index[-1].strftime("%Y-%m-%d"):
+        return adjusted
+    if abs(live["price"] - float(close.iloc[-1])) < 0.005:
+        return adjusted  # a mutual fund's quote carries this morning's date but still last evening's price
+    adjusted = adjusted.copy()
+    adjusted.loc[pd.Timestamp(live["date"])] = float(adjusted.iloc[-1]) * live["price"] / float(close.iloc[-1])
+    return adjusted
+
+
 def track_proxy(proxy: pd.Series, known: dict[str, float], price: float, price_date: str | None) -> dict | None:
     """Estimate daily prices of a fund with no public feed from a benchmark that moves like it.
 
@@ -165,7 +177,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
             FX_CHANGE.update(day_pct=_pct(fx["price"], fx["prev_close"]), year_pct=fx["change_1y_pct"])
 
     quotes: dict[str, dict] = {}
-    live = live_quotes(sorted({h.yf_symbol for h in holdings if h.yf_symbol}))
+    live = live_quotes(sorted({s for h in holdings for s in (h.yf_symbol, h.proxy) if s}))
     on_nse = nse.quotes(sorted({h.symbol for h in holdings if h.exchange == "NSE"}))
     sessions = [q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))] + [q["date"] for q in on_nse.values()]
     newest_in = max([*sessions, _bse_session(holdings)])
@@ -179,7 +191,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
             quotes[h.id] = {"price": h.manual_price, "prev_close": h.manual_prev_close or h.manual_price, "as_of": h.manual_price_date, "spark": [], "source": "manual"}
             if h.proxy and h.proxy in adjusted:
                 known = {l["date"]: float(l["price"]) for o in holdings if o.id == h.id for l in o.lots if l.get("date") and l.get("price")}
-                tracked = track_proxy(adjusted[h.proxy], known, h.manual_price, h.manual_price_date)
+                tracked = track_proxy(_extend(adjusted[h.proxy], close[h.proxy], live.get(h.proxy)), known, h.manual_price, h.manual_price_date)
                 if tracked:
                     quotes[h.id].update(tracked, change_1y_proxy=h.proxy, source="manual")
             continue

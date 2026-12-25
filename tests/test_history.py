@@ -179,3 +179,17 @@ def test_gifted_stock_joins_the_balance_chart_from_the_day_it_arrives():
     assert [(p["value"], p["paid"]) for p in points] == [(50.0, 50.0)] * 3 + [(100.0, 90.0)]
     trades = Holding("Stocks", "GFT", "US", "G", 2, None, 40.0, lots=gift.lots, lots_complete=True)
     assert "Stocks" not in balance_history([trades], quotes)  # an ordinary stock tab keeps its usual chart
+
+
+def test_benchmark_of_a_fund_is_brought_up_to_date_like_a_stock():
+    import pandas as pd
+
+    from pipeline.prices import _extend
+
+    days = pd.to_datetime(["2026-12-22", "2026-12-23", "2026-12-24"])
+    close, adjusted = pd.Series([99.0, 100.0, None], index=days), pd.Series([49.5, 50.0, None], index=days)
+    s = _extend(adjusted, close, {"date": "2026-12-24", "price": 101.0, "prev_close": 100.0})
+    assert (s.index[-1].strftime("%Y-%m-%d"), s.iloc[-1]) == ("2026-12-24", 50.5)
+    same = _extend(adjusted, close, {"date": "2026-12-24", "price": 100.0, "prev_close": 99.0})  # last evening's price, today's date
+    assert same.index[-1] == days[1]
+    assert _extend(adjusted, close, None).index[-1] == days[1]
