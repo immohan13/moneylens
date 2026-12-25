@@ -255,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         waiting = []
         for sid, r in results.items():
             h = securities[sid][0]
-            rank = ai_priority(h.asset_type, _saved(sid).get("insight"), r["docs"], writer.label)
+            rank = ai_priority(h.asset_type, _saved(sid).get("insight"), r["docs"], writer.labels)
             if rank is not None:
                 company = {"id": sid, "name": h.name, "symbol": h.symbol, "exchange": h.exchange, "context": combined[sid]}
                 waiting.append((rank, -(combined[sid]["value_usd"] or 0), company, r))

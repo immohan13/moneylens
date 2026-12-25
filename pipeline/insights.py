@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -73,7 +74,9 @@ def foundry_endpoint(alias: str) -> tuple[str, str] | None:
 class LLM:
     def __init__(self, disabled: bool = False):
         self.provider = os.getenv("LLM_PROVIDER", "").strip().lower()
-        self.model = os.getenv("LLM_MODEL", "").strip()
+        # Several models may be listed, separated by commas: the next one takes over when one's daily free limit is used up.
+        self.models = [m.strip() for m in os.getenv("LLM_MODEL", "").split(",") if m.strip()]
+        self.model = self.models[0] if self.models else ""
         self.base_url = os.getenv("LLM_BASE_URL", "").strip() or None
         api_key = os.getenv("LLM_API_KEY", "").strip()
         self.min_interval = float(os.getenv("LLM_MIN_INTERVAL", "0"))
@@ -102,11 +105,28 @@ class LLM:
             return "keyword-fallback"
         return f"{self.alias} (local)" if self.provider == "foundry" else self.model
 
+    @property
+    def labels(self) -> list[str]:
+        """Every name an insight from this setup may carry."""
+        return [self.label] if self.provider == "foundry" else self.models
+
+    def _next_model(self, used: str) -> bool:
+        """Move on from a model whose limit is used up. False when none is left."""
+        with self._lock:
+            if self.model != used:
+                return True  # another request already moved on
+            i = self.models.index(used) + 1 if used in self.models else len(self.models)
+            if i >= len(self.models):
+                return False
+            self.model = self.models[i]
+            log.info("AI: %s has reached its limit; using %s", used, self.model)
+            return True
+
     def json(self, system: str, user: str, cache_on: str | None = None, max_tokens: int | None = None) -> dict | None:
         """Call the model for a JSON object. `cache_on` keys the cache on stable inputs (e.g. excluding live prices)."""
         if not self.enabled:
             return None
-        key = sha(self.model, system, cache_on if cache_on is not None else user)
+        key = sha(self.models[0] if self.models else self.model, system, cache_on if cache_on is not None else user)
         hit = cache_get("llm", key)
         if hit is not None:
             return hit
@@ -115,9 +135,11 @@ class LLM:
             return self._call(key, system, user, max_tokens or (900 if self.local else 8000))
 
     def _call(self, key: str, system: str, user: str, max_tokens: int) -> dict | None:
-        from openai import APITimeoutError
+        from openai import APITimeoutError, RateLimitError
 
-        for json_mode in (True, False):
+        attempts = [True, False]
+        while attempts:
+            json_mode, model = attempts.pop(0), self.model
             try:
                 if self.min_interval:
                     with self._lock:
@@ -127,7 +149,7 @@ class LLM:
                         self._last = time.time()
                 extra = {"response_format": {"type": "json_object"}} if json_mode else {}
                 r = self.client.chat.completions.create(
-                    model=self.model,
+                    model=model,
                     temperature=0.2,
                     max_tokens=max_tokens,
                     messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -135,11 +157,17 @@ class LLM:
                 )
                 data = _parse_json(r.choices[0].message.content or "")
                 if data is not None:
+                    data["_model"] = model
                     cache_put("llm", key, data)
                     return data
             except APITimeoutError:
                 log.warning("LLM call timed out; skipping retry in plain mode")
                 return None
+            except RateLimitError:  # still refused after the client's own retries
+                if not self._next_model(model):
+                    log.warning("AI: the limit of every configured model is used up")
+                    return None
+                attempts = [True, False]
             except Exception as e:  # noqa: BLE001
                 log.warning("LLM call failed (%s): %s", "json mode" if json_mode else "plain", (str(e).replace(self._secret, "***") if self._secret else str(e))[:300])
         return None
@@ -190,9 +218,9 @@ def _reports(docs: list[dict]) -> list[dict]:
     return [d for d in docs if d.get("kind") != "annual"]
 
 
-def ai_priority(asset_type: str, prev: dict | None, docs: list[dict], model: str) -> int | None:
+def ai_priority(asset_type: str, prev: dict | None, docs: list[dict], models: list[str]) -> int | None:
     """Whether a stock's AI insight should be written now: 0 new results since the last one, 1 none yet, 2 written by
-    another model, None not needed. Funds, gold and companies without readable documents are never sent."""
+    a model no longer in use, None not needed. Funds, gold and companies without readable documents are never sent."""
     if asset_type != "equity" or not any(d.get("snippets") for d in docs):
         return None
     if not prev or prev.get("mode") != "ai":
@@ -200,24 +228,33 @@ def ai_priority(asset_type: str, prev: dict | None, docs: list[dict], model: str
     covered = prev.get("covered")
     if any(d["url"] not in covered if covered is not None else (d.get("date") or "") > prev.get("as_of", "") for d in _reports(docs)):
         return 0
-    return 2 if prev.get("model") != model else None
+    return 2 if prev.get("model") not in models else None
 
 
-def write_insights(llm: LLM, taste: dict, waiting: list[tuple[dict, dict]], limit: int, today: str) -> dict[str, dict]:
+def write_insights(llm: LLM, taste: dict, waiting: list[tuple[dict, dict]], limit: int, today: str, workers: int = 3) -> dict[str, dict]:
     """New insights by company id for up to `limit` of `waiting`, a list of (company, its documents/filings/news).
 
-    One at a time, and it stops after two failures in a row (usually a free plan's limit); the rest wait for the next run."""
-    out, failures = {}, 0
-    for company, r in waiting[:limit]:
+    Stops after two failures in a row (usually a free plan's limit); the rest wait for the next run. Answers are cached
+    as they arrive, so an interrupted run continues where it left off."""
+    out: dict[str, dict] = {}
+    failures, lock = 0, threading.Lock()
+
+    def one(item: tuple[dict, dict]) -> None:
+        nonlocal failures
+        company, r = item
+        if failures >= 2:
+            return
         found = _llm_company(llm, taste, company, r["docs"], r["filings"], r["news"])
-        if not found:
-            failures += 1
-            if failures == 2:
-                log.warning("AI stopped after two failures; keeping earlier insights")
-                break
-            continue
-        failures = 0
-        out[company["id"]] = {**found, "as_of": today, "covered": [d["url"] for d in _reports(r["docs"])]}
+        with lock:
+            failures = 0 if found else failures + 1
+            if found:
+                out[company["id"]] = {**found, "as_of": today, "covered": [d["url"] for d in _reports(r["docs"])]}
+                log.info("AI insight %d: %s", len(out), company.get("symbol", company["id"]))
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(one, waiting[:limit]))
+    if failures >= 2:
+        log.warning("AI stopped after two failures; keeping earlier insights")
     log.info("AI insights written: %d of %d waiting", len(out), len(waiting))
     return out
 
@@ -255,7 +292,7 @@ def _llm_company(llm: LLM, taste: dict, company: dict, docs: list[dict], filings
         points.append({"topic": p.get("topic") if p.get("topic") in taste["topics"] else None, "point": p["point"], "source": p.get("source"), "quote": quote})
     return {
         "mode": "ai",
-        "model": llm.label,
+        "model": llm.label if getattr(llm, "provider", "") == "foundry" else data.get("_model") or llm.label,
         "headline": str(data.get("headline") or "").strip(),
         "sentiment": data.get("sentiment") if data.get("sentiment") in {"positive", "neutral", "negative", "mixed"} else "neutral",
         "thesis_change": bool(data.get("thesis_change")),
