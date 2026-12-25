@@ -27,9 +27,9 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value:
             <Logo size={34} />
             <span className="text-[26px] leading-none font-bold tracking-tight">Money Lens</span>
           </div>
-          <div className="mt-4 text-4xl font-bold tracking-tight">{moneyBig(value + cds)}</div>
+          <div className="num mt-4 text-4xl font-bold">{moneyBig(value + cds)}</div>
           {cds > 0 && (
-            <div className="mt-1 text-sm text-white/90">
+            <div className="num mt-1 text-sm text-white/90">
               Stocks, funds &amp; gold {moneyBig(value)} + CDs {moneyBig(cds)}
             </div>
           )}
@@ -83,7 +83,7 @@ export function StatCard({ kind, label, value, sub, note, tone }: { kind: keyof 
       </div>
       <div className="min-w-0">
         <div className="text-[11px] font-semibold tracking-wider text-muted uppercase">{label}</div>
-        <div className={cn("truncate text-xl font-bold tracking-tight", tone === "up" && "text-up", tone === "down" && "text-down")}>{value}</div>
+        <div className={cn("num truncate text-xl font-bold", tone === "up" && "text-up", tone === "down" && "text-down")}>{value}</div>
         {sub && <div className={cn("text-xs font-medium", tone === "up" && "text-up", tone === "down" && "text-down", !tone && "text-muted")}>{sub}</div>}
         {note && <div className="text-xs text-muted">{note}</div>}
       </div>
@@ -121,7 +121,7 @@ function DividendCard({ d, all }: { d: Dividends; all: boolean }) {
       {items.map((i) => (
         <div key={i.label} title={i.title}>
           <div className="text-[11px] font-semibold tracking-wider text-muted uppercase">{i.label}</div>
-          <div className="text-xl font-bold tracking-tight">{i.value}</div>
+          <div className="num text-xl font-bold">{i.value}</div>
           <div className="text-xs font-medium text-muted">{i.note}</div>
         </div>
       ))}

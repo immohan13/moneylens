@@ -18,7 +18,7 @@ export function TrendChart({ title, subtitle, points, series, today, fromZero = 
     <div className="card">
       <h2 style={{ marginBottom: 2 }}>{title}</h2>
       <div className="small muted">{subtitle}</div>
-      <ul className="my-3 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
+      <ul className="num my-3 flex list-none flex-wrap gap-x-6 gap-y-2 p-0">
         {series.map((s) => (
           <li key={s.key} className="flex items-center gap-2 text-sm">
             <span className="h-1 w-5 rounded-full" style={{ background: s.color }} />

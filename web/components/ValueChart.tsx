@@ -23,7 +23,7 @@ export function ValueChart({ points, title, proxy }: { points: Point[]; title: s
           <div className="small muted">What the shares you hold today were worth over the past year. This isn&apos;t your profit: it ignores when you bought and anything you sold.{proxy ? ` Past values of funds without a public price are estimated from ${proxy}.` : ""}</div>
         </div>
         <div className="text-right">
-          <div className="text-lg font-bold">{moneyBig(last)}</div>
+          <div className="num text-lg font-bold">{moneyBig(last)}</div>
           <div className={`text-sm font-semibold ${up ? "text-up" : "text-down"}`}>{pct(change, 1)} 1Y</div>
         </div>
       </div>
@@ -70,7 +70,7 @@ export function BalanceChart({ points, title, proxy }: { points: BalancePoint[];
             What the account was worth, including contributions. The gap between the lines is your gain.
             {proxy ? ` Prices between contributions are estimated from ${proxy}.` : ""}
           </div>
-          <div className="small mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          <div className="num small mt-2 flex flex-wrap gap-x-4 gap-y-1">
             <span className="inline-flex items-center gap-1.5">
               <span className="inline-block h-0.5 w-4" style={{ background: "var(--accent)" }} /> Balance {moneyBig(last.value)}
             </span>
@@ -80,8 +80,8 @@ export function BalanceChart({ points, title, proxy }: { points: BalancePoint[];
           </div>
         </div>
         <div className="text-right">
-          <div className="text-lg font-bold">{moneyBig(last.value)}</div>
-          <div className="text-sm font-semibold">
+          <div className="num text-lg font-bold">{moneyBig(last.value)}</div>
+          <div className="num text-sm font-semibold">
             {signed(added)} added, <span className={growth >= 0 ? "text-up" : "text-down"}>{signed(growth)} market</span>
           </div>
           <div className="small muted">since {new Date(`${first.date}T00:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" })}</div>

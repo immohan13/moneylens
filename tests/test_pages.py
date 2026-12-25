@@ -78,6 +78,20 @@ def test_no_broken_values_or_repeated_axis_labels_on_any_tab(app):
             assert len(months) >= 3 and len(months) == len(set(months)), (tab, months)  # weekly points used to give "Jan Jan Feb Mar Mar"
 
 
+def test_digits_in_amounts_do_not_touch(app):
+    # Tight letter spacing used to push "7,1" together in the big numbers.
+    page = app.open()
+    for tab in ALL_TABS:
+        page.get_by_role("tab", name=tab, exact=True).click()
+        tight = page.evaluate("""() => [...document.querySelectorAll('main *')].filter(e => {
+            const own = [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('');
+            const s = getComputedStyle(e);
+            return /[$₹][\\d,]*\\d,\\d/.test(own) && !e.closest('.recharts-wrapper, .muted') && parseFloat(s.fontSize) >= 16
+                && (parseFloat(s.letterSpacing) < 0 || !s.fontVariantNumeric.includes('tabular-nums'));
+        }).map(e => e.textContent)""")
+        assert tight == [], tab
+
+
 def _height(locator) -> float:
     locator.wait_for(state="attached")
     return locator.evaluate("e => e.getBBox().height")
