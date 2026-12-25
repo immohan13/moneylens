@@ -73,11 +73,14 @@ def resolve_code(h: Holding) -> str | None:
 
 
 def quote(code: str) -> dict | None:
-    try:
-        return _get("getScripHeaderData/w", {"Debtflag": "", "scripcode": code, "seriesid": ""})
-    except Exception as e:  # noqa: BLE001
-        log.warning("BSE quote failed for %s: %s", code, e)
-        return None
+    for attempt in range(3):  # it sometimes answers with an error page, then works a moment later
+        try:
+            return _get("getScripHeaderData/w", {"Debtflag": "", "scripcode": code, "seriesid": ""})
+        except Exception as e:  # noqa: BLE001
+            error = e
+            time.sleep(attempt + 1)
+    log.warning("BSE quote failed for %s: %s", code, error)
+    return None
 
 
 def announcements(code: str, days: int = 200, max_pages: int = 8) -> list[dict]:

@@ -119,6 +119,8 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
             sums[k[0]][f] += h[f]
     r.ok(set(sums) == set(data["portfolios"]), f"tabs {data['portfolios']} don't match portfolios {sorted(sums)}")
     for (p, _, sym), h in shown.items():
+        if h["value_usd"] is None:
+            continue  # already reported as having no price
         r.near(h["weight_pct"], h["value_usd"] / sums[p]["value_usd"] * 100, f"{p}/{sym} weight", 0.01)
 
     # Day changes all belong to each market's latest session: a price from an earlier day must not add to today's change.

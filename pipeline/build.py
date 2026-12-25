@@ -136,6 +136,11 @@ def process(h: Holding, q: dict | None, metrics: dict, taste: dict, llm: LLM, wi
     return {"docs": docs, "filings": filings, "news": news, "insight": insight, "notes": notes, "errors": errors}
 
 
+def _last_quote(holding_id: str) -> dict | None:
+    path = OUT / "companies" / f"{holding_id}.json"
+    return json.loads(path.read_text(encoding="utf-8")).get("quote") if path.exists() else None
+
+
 def _tab_order(names: list[str]) -> list[str]:
     """Saved order from portfolios.json (Manage page), then first appearance in holdings.csv."""
     present = list(dict.fromkeys(names))
@@ -166,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     log.info("%d holdings, AI: %s", len(holdings), llm.label)
 
     quotes, usd_inr = fetch_quotes(holdings)
-    warnings += prices.behind(quotes, holdings)
+    warnings += prices.fill_from_last_time(quotes, holdings, _last_quote) + prices.behind(quotes, holdings)
     securities: dict[str, list[Holding]] = {}
     for h in holdings:
         securities.setdefault(h.id, []).append(h)

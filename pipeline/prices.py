@@ -230,6 +230,24 @@ def _bse_session(holdings: list[Holding]) -> str:
     return ""
 
 
+def fill_from_last_time(quotes: dict[str, dict], holdings: list[Holding], load) -> list[str]:
+    """Use the last known price for a holding no source answered for, so it can't drop out of your total. Returns warnings.
+
+    `load(holding id)` gives the quote saved by the previous refresh, or None.
+    """
+    out = []
+    for h in {h.id: h for h in holdings}.values():
+        if h.id in quotes:
+            continue
+        old = load(h.id)
+        if old and old.get("price"):
+            quotes[h.id] = {**old, "prev_close": old["price"], "late": True, "spark": old.get("spark") or []}
+            out.append(f"{h.symbol}: no source has a price right now. Showing the last one, {old['price']:,.2f}{' from ' + old['as_of'] if old.get('as_of') else ''}.")
+        else:
+            out.append(f"{h.symbol}: no price found, so it isn't counted in your totals.")
+    return out
+
+
 def behind(quotes: dict[str, dict], holdings: list[Holding]) -> list[str]:
     """Warnings for the dashboard: prices older than their market's latest session, and prices two sources disagree on."""
     names = {h.id: h.symbol for h in holdings}

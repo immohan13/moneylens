@@ -74,3 +74,8 @@ def test_each_kind_of_error_is_reported():
         lambda d: d["portfolio_returns"]["P"].update(xirr_pct=RATE + 0.2),
     ):
         assert _problems(change)
+
+
+def test_missing_price_is_reported_not_a_crash():
+    problems = _problems(lambda d: d["holdings"][0].update(price=None, prev_close=None, value_usd=None, day_change_usd=None, gain_usd=None, weight_pct=None))
+    assert any("no price" in p for p in problems)

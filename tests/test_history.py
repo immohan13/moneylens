@@ -200,3 +200,32 @@ def test_benchmark_of_a_fund_is_brought_up_to_date_like_a_stock():
     same = _extend(adjusted, close, {"date": "2026-12-24", "price": 100.0, "prev_close": 99.0})  # last evening's price, today's date
     assert same.index[-1] == days[1]
     assert _extend(adjusted, close, None).index[-1] == days[1]
+
+
+def test_holding_without_any_price_keeps_its_last_one():
+    from pipeline.prices import fill_from_last_time
+
+    held = [Holding("P", s, "BSE", s, 10, 1.0, None) for s in ("500001", "500002", "500003")]
+    quotes = {held[0].id: {"price": 5.0}}
+    saved = {held[1].id: {"price": 40.0, "prev_close": 39.0, "as_of": "2026-12-23", "source": "bse"}}
+    warnings = fill_from_last_time(quotes, held, saved.get)
+    q = quotes[held[1].id]
+    assert (q["price"], q["prev_close"], q["late"], q["as_of"]) == (40.0, 40.0, True, "2026-12-23")  # counted, but no change today
+    assert held[2].id not in quotes and quotes[held[0].id] == {"price": 5.0}
+    assert ["500002" in warnings[0] and "from 2026-12-23" in warnings[0], "500003" in warnings[1] and "isn't counted" in warnings[1]] == [True, True]
+
+
+def test_bse_quote_is_tried_again_after_an_error_page(monkeypatch):
+    from pipeline import bse
+
+    answers = iter([ValueError("error page"), {"CurrRate": {}}])
+
+    def get(*_):
+        a = next(answers)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(bse, "_get", get)
+    monkeypatch.setattr(bse.time, "sleep", lambda s: None)
+    assert bse.quote("500001") == {"CurrRate": {}}
