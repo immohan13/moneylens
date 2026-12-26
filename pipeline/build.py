@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
-from . import bse, dividends, extract, history, networth, prices, returns, sec
+from . import bse, dividends, extract, history, markets, networth, prices, returns, sec
 from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE
 from .holdings import Holding, load_all
 from .insights import LLM, ai_priority, company_insight, portfolio_digest, write_insights
@@ -315,6 +315,12 @@ def main(argv: list[str] | None = None) -> int:
         if stale.stem not in securities:
             stale.unlink()
 
+    saved = OUT / "portfolio.json"
+    previous = json.loads(saved.read_text(encoding="utf-8")).get("markets", []) if saved.exists() else []
+    held = {h.yf_symbol: quotes[h.id] for h in holdings if h.yf_symbol and h.id in quotes and not quotes[h.id].get("late")}
+    market_rows, market_warnings = markets.build(held, usd_inr, previous)
+    warnings += market_warnings
+
     digest = portfolio_digest(llm, taste, security_rows)
     portfolio = {
         "generated_at": now,
@@ -330,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         "dividends": dividends.summarize(holdings, dividends.fetch_per_share(holdings), dividends.load_recorded(), flows, usd_inr, today),
         "value_history": history.value_history(holdings, quotes, prices.FX_HISTORY, {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}),
         "balance_history": history.balance_history(holdings, quotes),
+        "markets": market_rows,
         "holdings": rows,
     }
     (OUT / "portfolio.json").write_text(json.dumps(portfolio, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

@@ -7,7 +7,7 @@ import pytest
 
 from offline import TABS
 
-ALL_TABS = ["All", *TABS, "CDs", "Home", "Net worth"]
+ALL_TABS = ["All", *TABS, "CDs", "Home", "Net worth", "Markets"]
 
 
 def dollars(text: str) -> float:
@@ -49,6 +49,15 @@ def test_totals_agree_everywhere_and_include_cds(app):
     assert dollars(card(page, "Total gain/loss").inner_text()) == pytest.approx(gain, abs=0.02)
     assert card(page, "Holdings").inner_text() == "7"  # 6 different holdings (one is on two tabs) and a CD
     assert page.locator("main").inner_text().count(f"${round(total):,}") >= 4  # banner, card, chart and allocation
+
+
+def test_chart_ends_at_the_total_when_cd_interest_came_after_the_last_session(app):
+    data = json.loads(json.dumps(app.data))
+    data["value_history"]["All"] = data["value_history"]["All"][:-6] + [{**data["value_history"]["All"][-1], "date": data["value_history"]["All"][-6]["date"]}]
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    total = f"${round(invested(data) + data['networth']['deposits'][0]['value']):,}"
+    chart = app.open().locator(".card", has=app.page.get_by_role("heading", name="Portfolio value"))
+    assert total in chart.inner_text()
 
 
 @pytest.mark.parametrize("tab", TABS)
@@ -119,6 +128,36 @@ def test_cd_tab(app):
     cd = app.data["networth"]["deposits"][0]
     for v in (cd["value"], cd["interest_earned"], cd["maturity_value"]):
         assert f"{v:,.2f}" in text
+
+
+def test_market_strip_opens_the_markets_tab(app):
+    page = app.open()
+    strip = page.get_by_label("Market prices")
+    assert [b.split("\n")[0] for b in strip.get_by_role("button").all_inner_texts()] == ["S&P 500", "Nasdaq", "Nifty 50", "Sensex", "Gold", "Brent oil", "WTI oil"]
+    sensex = strip.get_by_role("button", name="Sensex").inner_text()
+    assert "1,20,000.00" in sensex and "-0.99%" in sensex  # Indian digit grouping
+    strip.get_by_role("button", name="Brent oil").click()
+    assert page.get_by_role("tab", name="Markets", exact=True).get_attribute("aria-selected") == "true"
+    brent = page.get_by_role("region", name="Brent oil", exact=True)
+    assert "$87.00" in brent.inner_text() and "-$1.00 (-1.14%)" in brent.inner_text()
+    page.wait_for_function("(e => e.top >= 0 && e.top < innerHeight)(document.getElementById('market-brent').getBoundingClientRect())")
+    assert "₹86,807 per 10 grams" in page.get_by_role("region", name="Gold", exact=True).inner_text()
+
+
+def test_market_charts_for_every_range(app):
+    page = app.open(tab="Markets")
+    sp = page.get_by_role("region", name="S&P 500", exact=True)
+    m = next(m for m in app.data["markets"] if m["id"] == "sp500")
+    for label in ("1M", "6M", "1Y", "5Y"):
+        page.get_by_role("button", name=label, exact=True).click()
+        assert page.locator(".recharts-area-curve").count() == 7
+        change = float(re.search(label + r"\s+([+-][\d.]+)%", sp.inner_text())[1])
+        if label == "5Y":
+            assert change == pytest.approx((m["values"][-1] / m["values"][0] - 1) * 100, abs=0.06)
+        for chart in page.locator(".recharts-wrapper").all():
+            for side in ("x", "y"):
+                labels = chart.locator(f".recharts-{side}Axis-tick-labels text").all_text_contents()
+                assert len(labels) >= (1 if side == "x" else 3) and len(labels) == len(set(labels)), (label, labels)
 
 
 def test_net_worth_lists_every_tab_and_adds_up(app):

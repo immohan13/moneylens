@@ -7,6 +7,7 @@ import { Briefing } from "@/components/Briefing";
 import { Donut, type Slice } from "@/components/Donut";
 import { Heatmap } from "@/components/Heatmap";
 import { Hero, StatRow } from "@/components/Hero";
+import { MARKETS_TAB, MarketStrip, MarketsView } from "@/components/Markets";
 import { Welcome } from "@/components/Welcome";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BalanceChart, ValueChart } from "@/components/ValueChart";
@@ -46,7 +47,7 @@ function combineAcrossPortfolios(rows: Row[]): ViewRow[] {
   });
 }
 
-/** CD value at its last monthly point on or before a date (its deposit before it opened; today's value from now on). */
+/** CD value at its last monthly point on or before a past date (its deposit before it opened). */
 const cdValueOn = (d: Deposit, date: string) => (date >= d.history[0].date ? d.history.filter((p) => p.date <= date && p.value <= d.value).at(-1)!.value : d.amount);
 
 export default function Home() {
@@ -54,6 +55,7 @@ export default function Home() {
   const [data, setData] = useState<Portfolio | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("All");
+  const [market, setMarket] = useState<{ id: string } | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "day_change_usd", desc: true });
   const [allocBy, setAllocBy] = useState<"portfolio" | "holding">("portfolio");
@@ -120,6 +122,7 @@ export default function Home() {
   const prevValue = totals.value - totals.day;
   const digestItems = data.digest.items.filter((i) => tab === "All" || data.holdings.some((h) => h.symbol === i.symbol && h.portfolio === tab));
   const nw = data.networth ?? null;
+  const markets = data.markets ?? [];
   const investmentTotal = data.holdings.reduce((a, h) => a + (h.value_usd ?? 0), 0);
   const deposits = nw?.deposits ?? [];
   const cdTotal = deposits.reduce((a, d) => a + d.value, 0);
@@ -148,6 +151,16 @@ export default function Home() {
     <>
       <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} cds={cdTotal} />
 
+      {markets.length > 0 && (
+        <MarketStrip
+          markets={markets}
+          onSelect={(id) => {
+            setMarket({ id }); // a new object each time, so choosing the same one again scrolls back to it
+            setTab(MARKETS_TAB);
+          }}
+        />
+      )}
+
       {data.warnings.length > 0 && (
         <details className="banner">
           <summary>{data.warnings.length} data warning(s)</summary>
@@ -155,9 +168,16 @@ export default function Home() {
         </details>
       )}
 
-      <Tabs value={tab} onValueChange={setTab} className="mb-5">
+      <Tabs
+        value={tab}
+        onValueChange={(t) => {
+          setMarket(null);
+          setTab(t);
+        }}
+        className="mb-5"
+      >
         <TabsList>
-          {["All", ...data.portfolios, ...(nw?.deposits?.length ? [CD_TAB] : []), ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : [])].map((p) => (
+          {["All", ...data.portfolios, ...(nw?.deposits?.length ? [CD_TAB] : []), ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : []), ...(markets.length ? [MARKETS_TAB] : [])].map((p) => (
             <TabsTrigger key={p} value={p}>
               {p}
             </TabsTrigger>
@@ -165,7 +185,9 @@ export default function Home() {
         </TabsList>
       </Tabs>
 
-      {nw && tab === HOME_TAB ? (
+      {markets.length > 0 && tab === MARKETS_TAB ? (
+        <MarketsView markets={markets} focus={market} />
+      ) : nw && tab === HOME_TAB ? (
         <HomeView nw={nw} />
       ) : nw?.deposits?.length && tab === CD_TAB ? (
         <DepositsView nw={nw} />
@@ -191,7 +213,7 @@ export default function Home() {
         <BalanceChart points={data.balance_history[tab]} title={`${tab} balance`} proxy={data.portfolio_returns?.[tab]?.change_1y_proxy ?? undefined} />
       ) : (data.value_history?.[tab]?.length ?? 0) > 3 && (
         <ValueChart
-          points={tab === "All" ? data.value_history![tab].map((p) => ({ ...p, value: p.value + deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0) })) : data.value_history![tab]}
+          points={tab === "All" ? data.value_history![tab].map((p, i, all) => ({ ...p, value: p.value + (i === all.length - 1 ? cdTotal : deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0)) })) : data.value_history![tab]}
           title={tab === "All" ? "Portfolio value" : `${tab} value`}
           proxy={data.portfolio_returns?.[tab]?.change_1y_proxy ?? undefined}
         />

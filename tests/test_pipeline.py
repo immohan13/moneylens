@@ -80,6 +80,15 @@ def test_dividends_are_reported_but_never_added_to_value_or_gain(world, rows):
     assert rows["US Stocks", "AAPL"]["gain_usd"] == pytest.approx(2000)
 
 
+def test_markets(world, rows):
+    m = {x["id"]: x for x in world.data["markets"]}
+    assert list(m) == ["sp500", "nasdaq", "nifty", "sensex", "gold", "brent", "wti"]
+    assert {k: round(v["day_pct"], 2) for k, v in m.items()} == {"sp500": 1.01, "nasdaq": -0.99, "nifty": 1.01, "sensex": -0.99, "gold": 1.01, "brent": -1.14, "wti": 2.5}
+    assert len({v["as_of"] for v in m.values()}) == 1  # India's last session is missing from the daily list
+    assert m["gold"]["price"] == rows["Gold", "GOLD"]["price"] and m["gold"]["inr_10g"] == round(3000 / 31.1034768 * 10 * FX)
+    assert sum(p["value"] for p in world.data["value_history"]["All"][-1:]) == pytest.approx(sum(h["value_usd"] for h in rows.values()), abs=0.01)
+
+
 def test_exchange_rate_changes(world):
     assert world.data["usd_inr"] == 90
     assert (world.data["usd_inr_change"]["day_pct"], world.data["usd_inr_change"]["year_pct"]) == (pytest.approx(0.5), pytest.approx(12.5))

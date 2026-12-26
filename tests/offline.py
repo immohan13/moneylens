@@ -25,7 +25,15 @@ MARKET = {
     "GC=F": (2000, 2970, 3000),
     "SPY": (100, 118, 120),
     "INR=X": (80, 90 / 1.005, 90),
+    "^GSPC": (5000, 5940, 6000),
+    "^IXIC": (20000, 20200, 20000),
+    "^NSEI": (20000, 24750, 25000),
+    "^BSESN": (100000, 121200, 120000),
+    "BZ=F": (60, 90, 87),
+    "CL=F": (50, 80, 82),
 }
+# Brent's front-month price has just switched to a cheaper contract, which itself fell only from 88.
+CONTRACTS = {"BZ": (60, 88, 87)}
 DIVIDENDS = {"RELIANCE.NS": {ago(100): 10.0}}
 TABS = ["US Stocks", "India", "Parents", "Retirement", "Gold"]
 
@@ -83,7 +91,8 @@ def _download(symbols, period="1y", actions=False, **_):
     days = pd.bdate_range(end - pd.DateOffset(years=int(period[0])), end)
     table = {}
     for s in symbols:
-        first, prev, last = MARKET[s]
+        # Gold's and WTI's contracts are unknown here, as when Yahoo has no data for them.
+        first, prev, last = MARKET.get(s) or CONTRACTS.get(s[:2], (None, None, np.nan))
         prices = np.full(len(days), np.nan) if first is None else np.append(np.linspace(first, prev, len(days) - 1), last)
         prices[-1] = last
         table["Close", s] = table["Adj Close", s] = prices
@@ -92,7 +101,7 @@ def _download(symbols, period="1y", actions=False, **_):
             table["Dividends", s] = [paid.get(np.datetime64(d, "ns"), 0.0) for d in days]
     df = pd.DataFrame(table, index=days)
     # As happens for real: Yahoo's daily list can lack the latest session, for Indian stocks and for US benchmarks.
-    df.loc[days[-1], [c for c in df.columns if c[1].endswith((".NS", "SPY")) and c[0] != "Dividends"]] = np.nan
+    df.loc[days[-1], [c for c in df.columns if c[1].endswith((".NS", "SPY", "^NSEI", "^BSESN")) and c[0] != "Dividends"]] = np.nan
     return df
 
 

@@ -141,6 +141,24 @@ export type Dividends = {
   xirr_pct: number | null;
 };
 
+export type Market = {
+  id: string;
+  name: string;
+  group: "US" | "India" | "Commodities";
+  unit: "points" | "ounce" | "barrel";
+  price: number;
+  prev_close: number;
+  day_pct: number;
+  ytd_pct: number | null;
+  high_52w: number;
+  low_52w: number;
+  as_of: string;
+  /** Closing prices: daily for the last year, weekly before that. */
+  dates: string[];
+  values: number[];
+  inr_10g?: number;
+};
+
 export type Portfolio = {
   generated_at: string;
   usd_inr: number;
@@ -152,6 +170,7 @@ export type Portfolio = {
   portfolios: string[];
   portfolio_returns?: Record<string, Return>;
   holdings: Row[];
+  markets?: Market[];
   networth?: NetWorth | null;
   dividends?: Record<string, Dividends>;
   value_history?: Record<string, { date: string; value: number }[]>;

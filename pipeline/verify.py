@@ -180,6 +180,23 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
         for f in ("received", "forward", "pending"):
             r.near(div["All"][f], sum(d[f] for p, d in div.items() if p != "All"), f"dividends {f}", 0.05)
 
+    # Markets: changes and ranges agree with their own charts, and gold is the same price as on your Gold tab.
+    for m in data.get("markets") or []:
+        r.near(m["day_pct"], (m["price"] / m["prev_close"] - 1) * 100, f"{m['name']} day change", 0.02)
+        r.ok(abs(m["day_pct"]) < (12 if m["unit"] == "points" else 20), f"{m['name']}: moved {m['day_pct']:+.1f}% in a day; check for a bad quote")
+        r.near(m["values"][-1], m["price"], f"{m['name']} chart end")
+        r.ok(m["dates"] == sorted(set(m["dates"])) and m["dates"][-1] == m["as_of"], f"{m['name']}: chart dates are out of order")
+        year_ago = date.fromisoformat(m["as_of"]) - timedelta(days=364)
+        year = [v for d, v in zip(m["dates"], m["values"]) if date.fromisoformat(d) >= year_ago]
+        r.ok(m["low_52w"] <= min(year) and max(year) <= m["high_52w"], f"{m['name']}: price outside its 52-week range")
+        last_year = [v for d, v in zip(m["dates"], m["values"]) if d[:4] < m["as_of"][:4]]
+        if last_year:
+            r.near(m["ytd_pct"], (m["price"] / last_year[-1] - 1) * 100, f"{m['name']} change this year", 0.05)
+        r.ok((today - date.fromisoformat(m["as_of"])).days <= 5, f"{m['name']} stops at {m['as_of']}")
+        for k, h in shown.items():
+            if m["id"] == "gold" and expected.get(k, {}).get("yf_symbol") == "GC=F" and not h.get("price_late"):
+                r.near(h["price"], m["price"], f"{k[0]}/{k[2]} vs the Markets tab")
+
     _check_net_worth(r, data.get("networth"), personal, today)
     return r
 

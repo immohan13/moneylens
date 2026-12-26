@@ -98,6 +98,52 @@ def _with_live(s: pd.Series | None, live: dict | None) -> dict | None:
     return {**_quote_from_series(s), "prev_close": prev}
 
 
+# Exchange suffix of the individual contracts behind Yahoo's front-month futures symbols.
+FUTURES = {"GC=F": "CMX", "SI=F": "CMX", "PL=F": "NYM", "CL=F": "NYM", "BZ=F": "NYM"}
+MONTH_CODES = "FGHJKMNQUVXZ"
+
+
+def _contracts(symbol: str, day: pd.Timestamp) -> list[str]:
+    """The contracts a front-month price on `day` could belong to, e.g. CL=F in December 2026: CLZ26.NYM, CLF27.NYM, ..."""
+    months = [day.to_period("M") + i for i in range(5)]
+    return [f"{symbol.removesuffix('=F')}{MONTH_CODES[m.month - 1]}{m.year % 100:02d}.{FUTURES[symbol]}" for m in months]
+
+
+def contract_prev_closes(series: dict[str, pd.Series]) -> dict[str, float]:
+    """Previous close of the very contract each futures price belongs to.
+
+    A front-month series switches to the next contract every month or two, and the two can differ by several percent.
+    Across a switch, its own previous close would show that gap as a price move that never happened.
+    """
+    series = {s: c.dropna() for s, c in series.items() if s in FUTURES and len(c.dropna()) > 1}
+    names = {s: _contracts(s, c.index[-1]) for s, c in series.items()}
+    if not names:
+        return {}
+    try:
+        close = yf.download(sorted({n for ns in names.values() for n in ns}), period="1mo", interval="1d", auto_adjust=False, progress=False, threads=True)["Close"]
+    except Exception as e:  # noqa: BLE001
+        log.warning("futures contracts: %s", e)
+        return {}
+    out = {}
+    for s, c in series.items():
+        day, before = c.index[-1], c.index[-2]
+        for n in names[s]:
+            if n in close and {day, before} <= set(close.index) and abs(close[n][day] - c.iloc[-1]) < 0.005 and close[n][before] > 0:
+                out[s] = float(close[n][before])
+                break
+    return out
+
+
+def latest(symbol: str, s: pd.Series | None, live: dict | None, contract_prev: float | None = None) -> dict | None:
+    """Latest quote of a stock, index or futures symbol from its daily closes and live quote."""
+    if symbol in FUTURES and s is not None and len(s.dropna()):
+        # The live quote can already be for the next contract, so it's only used for a session the daily list lacks.
+        if not live or live["date"] <= s.dropna().index[-1].strftime("%Y-%m-%d"):
+            q = _quote_from_series(s)
+            return {**q, "prev_close": contract_prev} if contract_prev else q
+    return _with_live(s, live)
+
+
 def settle_day_changes(quotes: dict[str, dict], markets: dict[str, str], known: dict[str, str] | None = None) -> None:
     """Count a day change only for prices from their market's latest session.
 
@@ -181,6 +227,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
     on_nse = nse.quotes(sorted({h.symbol for h in holdings if h.exchange == "NSE"}))
     sessions = [q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))] + [q["date"] for q in on_nse.values()]
     newest_in = max([*sessions, _bse_session(holdings)])
+    contract = contract_prev_closes({h.yf_symbol: close[h.yf_symbol] for h in holdings if h.yf_symbol in FUTURES and h.yf_symbol in close})
     for h in holdings:
         exchange = on_nse.get(h.symbol) if h.exchange == "NSE" else None
         if h.manual_price is not None and not h.yf_symbol and exchange and exchange["date"] >= (h.manual_price_date or ""):
@@ -195,7 +242,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
                 if tracked:
                     quotes[h.id].update(tracked, change_1y_proxy=h.proxy, source="manual")
             continue
-        q = _with_live(close[h.yf_symbol] if h.yf_symbol in close else None, live.get(h.yf_symbol))
+        q = latest(h.yf_symbol, close[h.yf_symbol] if h.yf_symbol in close else None, live.get(h.yf_symbol), contract.get(h.yf_symbol))
         if exchange and q and exchange["date"] == q["as_of"] and abs(exchange["price"] / q["price"] - 1) > MISMATCH:
             q["mismatch"] = q["price"]  # the exchange's own price wins; `behind` reports it
         if exchange and (q is None or q["as_of"] < exchange["date"] or "mismatch" in q):
