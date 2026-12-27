@@ -109,8 +109,8 @@ def _contracts(symbol: str, day: pd.Timestamp) -> list[str]:
     return [f"{symbol.removesuffix('=F')}{MONTH_CODES[m.month - 1]}{m.year % 100:02d}.{FUTURES[symbol]}" for m in months]
 
 
-def contract_prev_closes(series: dict[str, pd.Series]) -> dict[str, float]:
-    """Previous close of the very contract each futures price belongs to.
+def contracts_behind(series: dict[str, pd.Series]) -> dict[str, tuple[str, float]]:
+    """The very contract each futures price belongs to, and that contract's previous close.
 
     A front-month series switches to the next contract every month or two, and the two can differ by several percent.
     Across a switch, its own previous close would show that gap as a price move that never happened.
@@ -129,18 +129,18 @@ def contract_prev_closes(series: dict[str, pd.Series]) -> dict[str, float]:
         day, before = c.index[-1], c.index[-2]
         for n in names[s]:
             if n in close and {day, before} <= set(close.index) and abs(close[n][day] - c.iloc[-1]) < 0.005 and close[n][before] > 0:
-                out[s] = float(close[n][before])
+                out[s] = (n, float(close[n][before]))
                 break
     return out
 
 
-def latest(symbol: str, s: pd.Series | None, live: dict | None, contract_prev: float | None = None) -> dict | None:
+def latest(symbol: str, s: pd.Series | None, live: dict | None, contract: tuple[str, float] | None = None) -> dict | None:
     """Latest quote of a stock, index or futures symbol from its daily closes and live quote."""
     if symbol in FUTURES and s is not None and len(s.dropna()):
         # The live quote can already be for the next contract, so it's only used for a session the daily list lacks.
         if not live or live["date"] <= s.dropna().index[-1].strftime("%Y-%m-%d"):
             q = _quote_from_series(s)
-            return {**q, "prev_close": contract_prev} if contract_prev else q
+            return {**q, "prev_close": contract[1]} if contract else q
     return _with_live(s, live)
 
 
@@ -227,7 +227,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
     on_nse = nse.quotes(sorted({h.symbol for h in holdings if h.exchange == "NSE"}))
     sessions = [q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))] + [q["date"] for q in on_nse.values()]
     newest_in = max([*sessions, _bse_session(holdings)])
-    contract = contract_prev_closes({h.yf_symbol: close[h.yf_symbol] for h in holdings if h.yf_symbol in FUTURES and h.yf_symbol in close})
+    contract = contracts_behind({h.yf_symbol: close[h.yf_symbol] for h in holdings if h.yf_symbol in FUTURES and h.yf_symbol in close})
     for h in holdings:
         exchange = on_nse.get(h.symbol) if h.exchange == "NSE" else None
         if h.manual_price is not None and not h.yf_symbol and exchange and exchange["date"] >= (h.manual_price_date or ""):

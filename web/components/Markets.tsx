@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RangeBar } from "@/components/Charts";
 import type { Market } from "@/lib/data";
 import { inrBig, monthStarts, pct, tone } from "@/lib/format";
@@ -9,6 +9,7 @@ import { inrBig, monthStarts, pct, tone } from "@/lib/format";
 export const MARKETS_TAB = "Markets";
 
 const RANGES = [
+  { label: "1D", months: 0 },
   { label: "1M", months: 1 },
   { label: "6M", months: 6 },
   { label: "1Y", months: 12 },
@@ -23,8 +24,14 @@ const show = (d: string, opts: Intl.DateTimeFormatOptions) => asDate(d).toLocale
 const price = (m: Market, v: number) =>
   `${m.unit === "points" ? "" : "$"}${v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+const clock = (t: string) => {
+  const [h, min] = t.split(":").map(Number);
+  return `${h % 12 || 12}${min ? `:${String(min).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+};
+
 /** Points from the last close on or before the start of the range, so the change shown covers the whole range. */
 function inRange(m: Market, months: number) {
+  if (!months) return (m.intraday?.times ?? []).map((date, i) => ({ date, value: m.intraday!.values[i] }));
   const start = asDate(m.as_of);
   const day = start.getDate();
   start.setMonth(start.getMonth() - months);
@@ -34,6 +41,11 @@ function inRange(m: Market, months: number) {
 }
 
 function axis(dates: string[], months: number): { ticks: string[]; format: (d: string) => string } {
+  if (!months) {
+    const hours = dates.filter((t) => t.endsWith(":00"));
+    const step = Math.ceil(hours.length / 6);
+    return { ticks: hours.filter((_, i) => i % step === 0), format: clock };
+  }
   if (months === 1) {
     const step = Math.ceil(dates.length / 6);
     return { ticks: dates.filter((_, i) => i % step === 0), format: (d) => show(d, { month: "short", day: "numeric" }) };
@@ -66,7 +78,9 @@ export function MarketStrip({ markets, onSelect }: { markets: Market[]; onSelect
 
 function MarketCard({ m, range }: { m: Market; range: Range }) {
   const points = inRange(m, range.months);
-  const change = (points[points.length - 1].value / points[0].value - 1) * 100;
+  const oneDay = !range.months;
+  // A day is measured from the previous close, not from where trading opened.
+  const change = oneDay ? m.day_pct : (points[points.length - 1].value / points[0].value - 1) * 100;
   const stroke = change >= 0 ? "var(--up)" : "var(--down)";
   const { ticks, format } = axis(points.map((p) => p.date), range.months);
   const day = m.price - m.prev_close;
@@ -86,9 +100,13 @@ function MarketCard({ m, range }: { m: Market; range: Range }) {
             {price(m, Math.abs(day))} ({pct(m.day_pct)})
           </div>
           <div className="small muted">{show(m.as_of, { weekday: "short", month: "short", day: "numeric" })}</div>
+          {oneDay && points.length > 0 && <div className="small muted">{m.group === "India" ? "India" : "New York"} time</div>}
         </div>
       </div>
       <div style={{ width: "100%", height: 190 }}>
+        {points.length === 0 ? (
+          <p className="small muted grid h-full place-items-center">No prices within this day. Choose a longer range.</p>
+        ) : (
         <ResponsiveContainer>
           <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <defs>
@@ -102,17 +120,20 @@ function MarketCard({ m, range }: { m: Market; range: Range }) {
             <YAxis tickFormatter={(v: number) => v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { maximumFractionDigits: 2 })} width={58} domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <Tooltip
               contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow)" }}
-              labelFormatter={(d) => show(String(d), { month: "short", day: "numeric", year: "numeric" })}
+              labelFormatter={(d) => (oneDay ? clock(String(d)) : show(String(d), { month: "short", day: "numeric", year: "numeric" }))}
               formatter={(v) => [price(m, Number(v)), m.name]}
             />
+            {oneDay && <ReferenceLine y={m.prev_close} stroke="var(--muted)" strokeDasharray="2 4" ifOverflow="extendDomain" />}
             <Area type="linear" dataKey="value" stroke={stroke} strokeWidth={2} fill={`url(#fill-${m.id})`} isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
+        )}
       </div>
       <div className="num small mt-2 flex flex-wrap justify-between gap-x-4">
         <span>
-          {range.label} <b className={tone(change)}>{pct(change, 1)}</b>
+          {range.label} <b className={tone(change)}>{pct(change, oneDay ? 2 : 1)}</b>
         </span>
+        {oneDay && <span className="muted">Previous close {price(m, m.prev_close)}</span>}
         <span>
           This year <b className={tone(m.ytd_pct)}>{pct(m.ytd_pct, 1)}</b>
         </span>
@@ -127,7 +148,7 @@ function MarketCard({ m, range }: { m: Market; range: Range }) {
 }
 
 export function MarketsView({ markets, focus }: { markets: Market[]; focus: { id: string } | null }) {
-  const [range, setRange] = useState<Range>(RANGES[2]);
+  const [range, setRange] = useState<Range>(RANGES[0]);
   useEffect(() => {
     if (focus) document.getElementById(`market-${focus.id}`)?.scrollIntoView({ block: "start" });
   }, [focus]);
@@ -158,7 +179,7 @@ export function MarketsView({ markets, focus }: { markets: Market[]; focus: { id
           )
         );
       })}
-      <p className="small muted">Gold and oil are futures prices in US dollars. Changes compare closing prices, and the 52-week range uses closing prices too.</p>
+      <p className="small muted">1D is the latest trading day, and its dotted line is the close before it. Gold and oil are futures prices in US dollars; their 1D charts end at the day&apos;s closing price, which can differ a little from the last trade. Changes compare closing prices, and the 52-week range uses closing prices too.</p>
     </>
   );
 }

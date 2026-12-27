@@ -81,12 +81,32 @@ def write_home(home: Path) -> None:
         (home / name).write_text(text, encoding="utf-8")
 
 
-def _download(symbols, period="1y", actions=False, **_):
+def _within_day(symbols):
+    """5-minute prices of the last session, in UTC, going from the previous close to the last price."""
+    import numpy as np
+    import pandas as pd
+
+    day = (pd.Timestamp(TODAY) - pd.offsets.BDay(1)).strftime("%Y-%m-%d")
+    table = {}
+    for s in symbols:
+        opens, closes, zone = ("09:15", "15:25", "Asia/Kolkata") if s in ("^NSEI", "^BSESN") else ("09:30", "15:55", "America/New_York")
+        _, prev, last = MARKET.get(s) or CONTRACTS[s[:2]]
+        if s == "BZ=F":
+            prev, last = prev - 10, last - 10  # as happens for real: already the next contract
+        times = pd.date_range(f"{day} {opens}", f"{day} {closes}", freq="5min", tz=zone).tz_convert("UTC")
+        path = np.linspace(prev, last, len(times) + 1)
+        table["Open", s], table["Close", s] = pd.Series(path[:-1], index=times), pd.Series(path[1:], index=times)
+    return pd.DataFrame(table)
+
+
+def _download(symbols, period="1y", actions=False, interval="1d", **_):
     """Stand-in for yfinance.download: straight-line prices ending on the last weekday before today."""
     import numpy as np
     import pandas as pd
 
     symbols = [symbols] if isinstance(symbols, str) else list(symbols)
+    if interval == "5m":
+        return _within_day(symbols)
     end = pd.Timestamp(TODAY) - pd.offsets.BDay(1)
     days = pd.bdate_range(end - pd.DateOffset(years=int(period[0])), end)
     table = {}

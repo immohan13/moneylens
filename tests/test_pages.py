@@ -7,7 +7,7 @@ import pytest
 
 from offline import TABS
 
-ALL_TABS = ["All", *TABS, "CDs", "Home", "Net worth", "Markets"]
+ALL_TABS = ["Markets", "All", *TABS, "CDs", "Home", "Net worth"]
 
 
 def dollars(text: str) -> float:
@@ -75,6 +75,7 @@ def test_portfolio_tab_matches_its_holdings(app, tab):
 def test_no_broken_values_or_repeated_axis_labels_on_any_tab(app):
     page = app.open()
     assert page.get_by_role("tab").all_inner_texts() == ALL_TABS
+    assert page.get_by_role("tab", name="All", exact=True).get_attribute("aria-selected") == "true"  # opens on your totals
     for tab in ALL_TABS:
         page.get_by_role("tab", name=tab, exact=True).click()
         text = page.locator("main").inner_text()
@@ -148,16 +149,34 @@ def test_market_charts_for_every_range(app):
     page = app.open(tab="Markets")
     sp = page.get_by_role("region", name="S&P 500", exact=True)
     m = next(m for m in app.data["markets"] if m["id"] == "sp500")
-    for label in ("1M", "6M", "1Y", "5Y"):
+    assert page.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
+    for label in ("1D", "1M", "6M", "1Y", "5Y"):
         page.get_by_role("button", name=label, exact=True).click()
+        assert page.locator(".recharts-reference-line-line").count() == (7 if label == "1D" else 0)
         assert page.locator(".recharts-area-curve").count() == 7
         change = float(re.search(label + r"\s+([+-][\d.]+)%", sp.inner_text())[1])
+        if label == "1D":
+            text = sp.inner_text()
+            assert change == 1.01 and "Previous close 5,940.00" in text and "New York time" in text and "10 AM" in text
+            assert "India time" in page.get_by_role("region", name="Sensex", exact=True).inner_text()
         if label == "5Y":
             assert change == pytest.approx((m["values"][-1] / m["values"][0] - 1) * 100, abs=0.06)
         for chart in page.locator(".recharts-wrapper").all():
             for side in ("x", "y"):
                 labels = chart.locator(f".recharts-{side}Axis-tick-labels text").all_text_contents()
                 assert len(labels) >= (1 if side == "x" else 3) and len(labels) == len(set(labels)), (label, labels)
+
+
+def test_market_without_prices_within_the_day_says_so(app):
+    data = json.loads(json.dumps(app.data))
+    for m in data["markets"][:2]:
+        m["intraday"] = None
+    del data["markets"][1]["intraday"]  # saved before 1D charts existed
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    page = app.open(tab="Markets")
+    assert page.get_by_text("No prices within this day").count() == 2
+    page.get_by_role("button", name="1M", exact=True).click()
+    assert page.locator(".recharts-area-curve").count() == 7
 
 
 def test_net_worth_lists_every_tab_and_adds_up(app):

@@ -85,6 +85,10 @@ def test_markets(world, rows):
     assert list(m) == ["sp500", "nasdaq", "nifty", "sensex", "gold", "brent", "wti"]
     assert {k: round(v["day_pct"], 2) for k, v in m.items()} == {"sp500": 1.01, "nasdaq": -0.99, "nifty": 1.01, "sensex": -0.99, "gold": 1.01, "brent": -1.14, "wti": 2.5}
     assert len({v["as_of"] for v in m.values()}) == 1  # India's last session is missing from the daily list
+    for v in m.values():
+        assert v["intraday"]["values"][0] == pytest.approx(v["prev_close"]) and v["intraday"]["values"][-1] == v["price"], v["name"]
+    assert (m["sp500"]["intraday"]["times"][0], m["sp500"]["intraday"]["times"][-1]) == ("09:30", "16:00")
+    assert (m["nifty"]["intraday"]["times"][0], m["nifty"]["intraday"]["times"][-1]) == ("09:15", "15:30")
     assert m["gold"]["price"] == rows["Gold", "GOLD"]["price"] and m["gold"]["inr_10g"] == round(3000 / 31.1034768 * 10 * FX)
     assert sum(p["value"] for p in world.data["value_history"]["All"][-1:]) == pytest.approx(sum(h["value_usd"] for h in rows.values()), abs=0.01)
 

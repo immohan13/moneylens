@@ -177,7 +177,7 @@ export default function Home() {
         className="mb-5"
       >
         <TabsList>
-          {["All", ...data.portfolios, ...(nw?.deposits?.length ? [CD_TAB] : []), ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : []), ...(markets.length ? [MARKETS_TAB] : [])].map((p) => (
+          {[...(markets.length ? [MARKETS_TAB] : []), "All", ...data.portfolios, ...(nw?.deposits?.length ? [CD_TAB] : []), ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : [])].map((p) => (
             <TabsTrigger key={p} value={p}>
               {p}
             </TabsTrigger>

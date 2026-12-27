@@ -156,6 +156,8 @@ export type Market = {
   /** Closing prices: daily for the last year, weekly before that. */
   dates: string[];
   values: number[];
+  /** The `as_of` session in 5-minute steps, in the exchange's own time ("09:30"). */
+  intraday?: { times: string[]; values: number[] } | null;
   inr_10g?: number;
 };
 

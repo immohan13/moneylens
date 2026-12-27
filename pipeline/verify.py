@@ -185,6 +185,10 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
         r.near(m["day_pct"], (m["price"] / m["prev_close"] - 1) * 100, f"{m['name']} day change", 0.02)
         r.ok(abs(m["day_pct"]) < (12 if m["unit"] == "points" else 20), f"{m['name']}: moved {m['day_pct']:+.1f}% in a day; check for a bad quote")
         r.near(m["values"][-1], m["price"], f"{m['name']} chart end")
+        if m.get("intraday"):
+            times, within = m["intraday"]["times"], m["intraday"]["values"]
+            r.near(within[-1], m["price"], f"{m['name']} 1-day chart end")
+            r.ok(times == sorted(set(times)) and len(times) == len(within), f"{m['name']}: 1-day chart times are out of order")
         r.ok(m["dates"] == sorted(set(m["dates"])) and m["dates"][-1] == m["as_of"], f"{m['name']}: chart dates are out of order")
         year_ago = date.fromisoformat(m["as_of"]) - timedelta(days=364)
         year = [v for d, v in zip(m["dates"], m["values"]) if date.fromisoformat(d) >= year_ago]
