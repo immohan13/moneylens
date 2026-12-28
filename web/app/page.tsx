@@ -49,11 +49,28 @@ function combineAcrossPortfolios(rows: Row[]): ViewRow[] {
   });
 }
 
+/** The open tab, kept for reloads and for coming back from another page. The demo keeps its own. */
+const TAB_KEY = `tab${process.env.NEXT_PUBLIC_BASE_PATH || ""}`;
+
+const tabsOf = (d: Portfolio) => [
+  ...(d.markets?.length ? [MARKETS_TAB] : []),
+  "All",
+  ...d.portfolios,
+  ...(d.networth?.deposits?.length ? [CD_TAB] : []),
+  ...(d.networth?.home ? [HOME_TAB] : []),
+  ...(d.networth ? [NET_WORTH_TAB] : []),
+];
+
 export default function Home() {
   const router = useRouter();
   const [data, setData] = useState<Portfolio | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState("All");
+  const [chosenTab, setChosenTab] = useState("All");
+  const tab = data && tabsOf(data).includes(chosenTab) ? chosenTab : "All"; // it may have been renamed or deleted
+  const setTab = (t: string) => {
+    setChosenTab(t);
+    sessionStorage.setItem(TAB_KEY, t);
+  };
   const [market, setMarket] = useState<{ id: string } | null>(null);
   const [range, setRange] = useState<RangeLabel>("1D");
   const [query, setQuery] = useState("");
@@ -61,6 +78,7 @@ export default function Home() {
   const [allocBy, setAllocBy] = useState<"portfolio" | "holding">("portfolio");
 
   useEffect(() => {
+    setChosenTab(sessionStorage.getItem(TAB_KEY) ?? "All");
     loadPortfolio().then(setData).catch((e) => setError(String(e)));
     // Pick up refreshed data when returning to a page that was left open.
     const onShow = () => {
@@ -196,7 +214,7 @@ export default function Home() {
         className="mb-5"
       >
         <TabsList>
-          {[...(markets.length ? [MARKETS_TAB] : []), "All", ...data.portfolios, ...(nw?.deposits?.length ? [CD_TAB] : []), ...(nw?.home ? [HOME_TAB] : []), ...(nw ? [NET_WORTH_TAB] : [])].map((p) => (
+          {tabsOf(data).map((p) => (
             <TabsTrigger key={p} value={p}>
               {p}
             </TabsTrigger>

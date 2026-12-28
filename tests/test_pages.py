@@ -256,6 +256,7 @@ def test_day_change_says_when_a_fund_is_still_waiting_for_its_price(app):
             h.update(price_late=True, day_change_usd=0, day_change_pct=0)
     (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
     page.reload()
+    page.get_by_role("tab", name="All", exact=True).click()
     page.get_by_text("Today's price not out yet: Retirement").wait_for()
     page.get_by_role("tab", name="Gold", exact=True).click()
     assert "not out yet" not in page.locator("main").inner_text()
@@ -309,6 +310,29 @@ def test_opening_a_page_brings_in_the_latest_prices(app, monkeypatch):
     company.write_text(company.read_text(encoding="utf-8").replace('"price": 200.0', '"price": 222.0', 1), encoding="utf-8")
     serve.MAIN.job["state"] = "done"
     page.get_by_text("$222.00").first.wait_for()
+
+
+def test_reloading_stays_on_the_same_tab(app):
+    def selected():
+        page.wait_for_selector("[role=tab]")
+        return page.locator("[role=tab][aria-selected=true]").inner_text()
+
+    page = app.open()
+    assert selected() == "All"
+    for tab in ("Net worth", "Markets", "US Stocks"):
+        page.get_by_role("tab", name=tab, exact=True).click()
+        page.reload()
+        assert selected() == tab
+    page.locator("tbody tr", has_text="AAPL").click()
+    page.wait_for_url("**/company/**")
+    page.get_by_role("link", name="Portfolio").click()
+    assert selected() == "US Stocks"
+    path = app.web / "data" / "portfolio.json"  # the tab is gone: back to All rather than an empty page
+    data = json.loads(json.dumps(app.data))
+    data["portfolios"].remove("US Stocks")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    page.reload()
+    assert selected() == "All"
 
 
 def test_filter_and_sort(app):
@@ -502,6 +526,7 @@ def test_sign_out_and_back_in(app):
     page.get_by_role("button", name="Sign out").click()
     page.wait_for_url("**/signin/")
     assert page.evaluate("localStorage.getItem('zerodha-accounts')") is None  # nothing left for the next person
+    assert page.evaluate("sessionStorage.getItem('tab')") is None
     page.go_back()
     assert "$" not in page.locator("body").inner_text()
     page.goto(app.url)

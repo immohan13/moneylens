@@ -17,6 +17,7 @@ export async function auth<T = unknown>(action: string, body: unknown = {}): Pro
 /** What this browser remembers for one person and must not show the next. The light/dark choice stays. */
 export function forgetPerson() {
   for (const key of Object.keys(localStorage)) if (key !== "theme") localStorage.removeItem(key);
+  sessionStorage.clear();
 }
 
 export async function signOut(everywhere = false) {
