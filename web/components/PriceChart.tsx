@@ -1,15 +1,31 @@
 "use client";
 
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { Area, Bar, CartesianGrid, Cell, ComposedChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChartPanel, type Picker } from "@/components/RangeButtons";
-import { dateAxis, type Point, showPoint, untilClose } from "@/lib/ranges";
+import { pct } from "@/lib/format";
+import { dateAxis, type Point, showDate, showPoint, STEP, untilClose } from "@/lib/ranges";
 
 export const AXIS = { tick: { fill: "var(--muted)", fontSize: 12 }, axisLine: false, tickLine: false } as const;
 export const TOOLTIP = { background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow)" };
 
+/** The box shown while pointing at a chart: a date and a few lines. */
+export function Tip({ date, lines }: { date: string; lines: { label: string; value: ReactNode; change?: number }[] }) {
+  return (
+    <div className="num px-3 py-2 text-[13px]" style={TOOLTIP}>
+      <div className="mb-1 font-semibold">{showPoint(date)}</div>
+      {lines.map((l) => (
+        <div key={l.label} className="flex justify-between gap-4">
+          <span className="text-muted">{l.label}</span>
+          <span className={l.change == null || l.change === 0 ? "" : l.change > 0 ? "text-up" : "text-down"}>{l.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** One value over time: its area, the latest point, the previous close on 1D, and volume where there is any. */
-export function PriceChart({ points, up, format, tick, tickWidth = 58, name = "Price", height = 260, prevClose, until, ...picker }: { points: Point[]; up: boolean; format: (v: number) => string; tick: (v: number) => string; tickWidth?: number; name?: string; height?: number; prevClose?: number; until?: string } & Picker) {
+export function PriceChart({ points, up, format, tick, tickWidth = 58, name = "Price", height = 260, prevClose, until, formatAmount, ...picker }: { formatAmount?: (v: number) => string; points: Point[]; up: boolean; format: (v: number) => string; tick: (v: number) => string; tickWidth?: number; name?: string; height?: number; prevClose?: number; until?: string } & Picker) {
   const id = useId();
   const oneDay = picker.range === "1D";
   const rows = oneDay ? untilClose(points, until) : points;
@@ -17,6 +33,24 @@ export function PriceChart({ points, up, format, tick, tickWidth = 58, name = "P
   const color = up ? "var(--up)" : "var(--down)";
   const { ticks, format: label } = dateAxis(rows.map((p) => p.date), picker.range);
   const volume = points.some((p) => p.volume);
+  const worth = (p: Point) => p.amount ?? p.value;
+  const text = formatAmount ?? format;
+  const lines = (date: string) => {
+    const i = points.findIndex((p) => p.date === date);
+    if (i < 0) return null; // later today
+    const now = worth(points[i]);
+    const changeFrom = (before: number, title: string) => {
+      const d = now - before;
+      return { label: title, change: d, value: `${pct(before ? (d / before) * 100 : null)} (${d < 0 ? "-" : "+"}${text(Math.abs(d))})` };
+    };
+    const step = STEP[picker.range];
+    return [
+      { label: name, value: text(now) },
+      ...(step && i > 0 ? [changeFrom(worth(points[i - 1]), step)] : []),
+      ...(oneDay ? [changeFrom(prevClose ?? worth(points[0]), "Since prev. close")] : i > 0 ? [changeFrom(worth(points[0]), `Since ${showDate(points[0].date, { month: "short", day: "numeric", ...((picker.range === "5Y" || picker.range === "MAX") && { year: "numeric" }) })}`)] : []),
+      ...(points[i].volume ? [{ label: "Volume", value: points[i].volume!.toLocaleString("en-US") }] : []),
+    ];
+  };
   // The previous close is named above its line, or below when the price is in the way and there is room.
   const near = points.slice(-Math.ceil(points.length / 4)).map((p) => p.value);
   const low = Math.min(...points.map((p) => p.value), prevClose ?? Infinity);
@@ -37,9 +71,10 @@ export function PriceChart({ points, up, format, tick, tickWidth = 58, name = "P
           <YAxis tickFormatter={tick} width={tickWidth} domain={["auto", "auto"]} {...AXIS} />
           {volume && <YAxis yAxisId="volume" hide domain={[0, (max: number) => max * 5]} />}
           <Tooltip
-            contentStyle={TOOLTIP}
-            labelFormatter={(d) => showPoint(String(d))}
-            formatter={(v, key) => (key === "Volume" ? [Number(v).toLocaleString("en-US"), key] : [format(Number(v)), key])}
+            content={({ active, label: date }) => {
+              const found = active && date != null ? lines(String(date)) : null;
+              return found && <Tip date={String(date)} lines={found} />;
+            }}
           />
           {volume && (
             <Bar yAxisId="volume" dataKey="volume" name="Volume" isAnimationActive={false}>

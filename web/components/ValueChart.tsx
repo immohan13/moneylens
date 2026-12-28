@@ -1,10 +1,10 @@
 "use client";
 
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AXIS, PriceChart, TOOLTIP } from "@/components/PriceChart";
+import { AXIS, PriceChart, Tip } from "@/components/PriceChart";
 import { ChartPanel, type Picker } from "@/components/RangeButtons";
-import { money, moneyBig, pct, signedMoney } from "@/lib/format";
-import { dateAxis, type Point, showDate, showPoint } from "@/lib/ranges";
+import { moneyBig, pct, signedMoney } from "@/lib/format";
+import { dateAxis, type Point, showDate } from "@/lib/ranges";
 
 const short = (v: number) => (Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e4 ? `$${Math.round(v / 1e3)}k` : `$${Math.round(v).toLocaleString("en-US")}`);
 /** Axis labels short enough to read, but in full when the values are so close that short ones would repeat. */
@@ -25,7 +25,7 @@ export function ValueChart({ points, total, title, proxy, day, covered, until, .
   const oneDay = range === "1D";
   const change = oneDay ? day.pct : first ? ((last - first) / first) * 100 : null;
   const up = oneDay ? day.usd >= 0 : last >= first;
-  const shown = oneDay ? points : points.map((p) => ({ ...p, value: (p.value / first - 1) * 100 }));
+  const shown = oneDay ? points : points.map((p) => ({ ...p, amount: p.value, value: (p.value / first - 1) * 100 }));
   return (
     <div className="card">
       <div className="topbar" style={{ marginBottom: 10 }}>
@@ -49,7 +49,7 @@ export function ValueChart({ points, total, title, proxy, day, covered, until, .
       {oneDay ? (
         <PriceChart points={shown} up={up} name="Value" format={moneyBig} {...amounts(points.map((p) => p.value))} prevClose={first} until={until} {...picker} />
       ) : (
-        <PriceChart points={shown} up={up} name="Change" format={(v) => pct(v, 1)} tick={(v) => `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`} {...picker} />
+        <PriceChart points={shown} up={up} name="Today's shares" formatAmount={moneyBig} format={(v) => pct(v, 1)} tick={(v) => `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`} {...picker} />
       )}
     </div>
   );
@@ -116,7 +116,23 @@ export function BalanceChart({ points, title, proxy, sold = false, ...picker }: 
             <CartesianGrid stroke="var(--line)" horizontal={false} />
             <XAxis dataKey="date" ticks={ticks} tickFormatter={format} minTickGap={12} {...AXIS} />
             <YAxis tickFormatter={tick} width={tickWidth} domain={["auto", "auto"]} {...AXIS} />
-            <Tooltip contentStyle={TOOLTIP} labelFormatter={(d) => showPoint(String(d))} formatter={(v, name) => [money(Number(v)), name]} />
+            <Tooltip
+              content={({ active, label }) => {
+                const p = active ? points.find((x) => x.date === label) : null;
+                if (!p) return null;
+                const gain = p.value - p.paid;
+                return (
+                  <Tip
+                    date={p.date}
+                    lines={[
+                      { label: "Balance", value: moneyBig(p.value) },
+                      { label: cost, value: moneyBig(p.paid) },
+                      { label: "Gain", change: gain, value: `${pct(p.paid ? (gain / p.paid) * 100 : null)} (${signed(gain)})` },
+                    ]}
+                  />
+                );
+              }}
+            />
             <Area type="linear" dataKey="value" name="Balance" stroke="var(--accent)" strokeWidth={2} fill="url(#balanceFill)" isAnimationActive={false} />
             {costLine && <Line type="stepAfter" dataKey="paid" name={cost} stroke="var(--muted)" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />}
             <ReferenceDot x={last.date} y={last.value} r={5} fill="var(--accent)" stroke="var(--card)" strokeWidth={2} ifOverflow="visible" />

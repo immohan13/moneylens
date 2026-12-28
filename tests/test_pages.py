@@ -510,6 +510,41 @@ def test_axis_covers_the_whole_trading_day_while_the_market_is_open(app):
     assert {"3 PM", "4 PM"} & set(chart.locator(".recharts-xAxis-tick-labels text").all_text_contents())
 
 
+def _point_at(page, chart, share: float) -> str:
+    """The text of the box shown when pointing at a chart, this far along it."""
+    box = chart.locator(".recharts-cartesian-grid").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * share, box["y"] + box["height"] / 2)
+    page.mouse.move(box["x"] + box["width"] * share + 1, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(150)
+    return chart.locator(".recharts-tooltip-wrapper").inner_text()
+
+
+def test_pointing_at_a_chart_shows_the_value_and_that_days_own_change(app):
+    data = json.loads(json.dumps(app.data))
+    # Up a lot, then a day down: still up since the start, but that day was a loss.
+    days = ["2026-06-08", "2026-06-09", "2026-06-10", "2026-06-11", "2026-06-12"]
+    data["chart_ranges"]["value"]["India"]["1M"] = [{"date": d, "value": v} for d, v in zip(days, (1000, 1100, 1200, 1080, 1090))]
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    page = app.open(tab="India")
+    chart = page.locator(".chart-panel")
+    chart.get_by_role("button", name="1M", exact=True).click()
+    text = re.sub(r"\s+", " ", _point_at(page, chart, 0.75))
+    assert "Jun 11, 2026" in text and "Today's shares $1,080" in text
+    assert "1 day -10.00% (-$120)" in text and "Since Jun 8 +8.00% (+$80)" in text
+    red, green = (chart.locator(f".recharts-tooltip-wrapper .text-{c}").inner_text() for c in ("down", "up"))
+    assert "-10.00%" in red and "+8.00%" in green
+
+    chart.get_by_role("button", name="1D", exact=True).click()
+    assert re.search(r"Value \$[\d,]+ Since prev\. close [+-][\d.]+% \([+-]\$[\d,]+\)", re.sub(r"\s+", " ", _point_at(page, chart, 0.5)))
+    page.get_by_role("tab", name="Retirement", exact=True).click()
+    page.locator(".chart-panel").get_by_role("button", name="1Y", exact=True).click()
+    assert re.search(r"Balance \$[\d,]+ Paid in \$[\d,]+ Gain [+-][\d.]+% \([+-]\$[\d,]+\)", re.sub(r"\s+", " ", _point_at(page, page.locator(".chart-panel"), 0.9)))
+    page = app.open("/company/?id=US-AAPL")
+    page.locator(".chart-panel").get_by_role("button", name="5Y", exact=True).click()
+    text = re.sub(r"\s+", " ", _point_at(page, page.locator(".chart-panel"), 0.95))
+    assert re.search(r"Price \$[\d.]+ 1 week [+-][\d.]+% \([+-]\$[\d.]+\) Since \w+ \d+, \d{4} [+-]", text), text
+
+
 def test_home_chart_periods(app):
     page = app.open(tab="Home")
     chart = page.locator(".chart-panel")

@@ -3,7 +3,8 @@ import { monthStarts } from "@/lib/format";
 
 export const RANGES = ["1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX"] as const;
 export type RangeLabel = (typeof RANGES)[number];
-export type Point = { date: string; value: number; volume?: number };
+/** `amount` is the money behind a `value` that is drawn in percent. */
+export type Point = { date: string; value: number; volume?: number; amount?: number };
 export type Charts<T = Point> = Partial<Record<RangeLabel, T[]>>;
 
 const MONTHS: Partial<Record<RangeLabel, number>> = { "1M": 1, "6M": 6, "1Y": 12, "5Y": 60 };
@@ -32,6 +33,9 @@ export function since<T extends { date: string }>(points: T[], range: RangeLabel
   const start = points.length ? startOf(range, points[points.length - 1].date) : null;
   return start ? points.slice(Math.max(0, points.findLastIndex((p) => asDate(p.date) <= start))) : points;
 }
+
+/** How far apart the points of a period are. Within a day or a few, one step says too little to mention. */
+export const STEP: Partial<Record<RangeLabel, string>> = { "1M": "1 day", "6M": "1 day", YTD: "1 day", "1Y": "1 day", "5Y": "1 week", MAX: "1 month" };
 
 const week = (d: string) => String(Math.floor((Date.parse(d) / 864e5 + 3) / 7));
 const lastOfEach = <T extends { date: string }>(points: T[], period: (d: string) => string) =>
