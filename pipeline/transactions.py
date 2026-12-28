@@ -90,5 +90,5 @@ def load_positions(path: Path) -> list[Position]:
             p.realized += total - avg * sold
             p.quantity -= sold
             p.cost -= avg * sold
-        p.lots.append({"date": date, "type": ttype, "shares": shares, "price": price})
+        p.lots.append({"date": date, "type": ttype, "shares": shares, "price": price, "total": total})
     return list(positions.values())

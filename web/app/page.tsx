@@ -12,8 +12,8 @@ import { Welcome } from "@/components/Welcome";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BalanceChart, type BalancePoint, ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
-import { type Deposit, loadPortfolio, type Portfolio, type Row } from "@/lib/data";
-import { available, type Charts, type Point, type RangeLabel, since } from "@/lib/ranges";
+import { loadPortfolio, type Portfolio, type Row } from "@/lib/data";
+import { available, type Charts, type RangeLabel, since } from "@/lib/ranges";
 import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
 
 type SortKey = "symbol" | "day_change_usd" | "day_change_pct" | "gain_usd" | "gain_pct" | "value_usd" | "weight_pct" | "latest_doc" | "xirr_pct" | "change_1y_pct";
@@ -47,9 +47,6 @@ function combineAcrossPortfolios(rows: Row[]): ViewRow[] {
     };
   });
 }
-
-/** CD value at its last monthly point on or before a past date (its deposit before it opened). */
-const cdValueOn = (d: Deposit, date: string) => (date >= d.history[0].date ? d.history.filter((p) => p.date <= date && p.value <= d.value).at(-1)!.value : d.amount);
 
 export default function Home() {
   const router = useRouter();
@@ -153,13 +150,11 @@ export default function Home() {
   const inTab = data.holdings.filter((h) => tab === "All" || h.portfolio === tab);
   const worth = inTab.reduce((a, h) => a + (h.value_usd ?? 0), 0);
   const dayUsd = inTab.reduce((a, h) => a + (h.day_change_usd ?? 0), 0);
-  const withCds = (points: Point[]) =>
-    tab === "All" ? points.map((p, i) => ({ ...p, value: p.value + (i === points.length - 1 || p.date.includes("T") ? cdTotal : deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0)) })) : points;
+  const cdsHere = tab === "All" ? cdTotal : 0;
   const byRange = data.chart_ranges?.value[tab];
   const year = byRange?.["1Y"] ?? data.value_history?.[tab] ?? [];
-  const values: Charts = Object.fromEntries(
-    Object.entries({ ...byRange, "1Y": year, "6M": since(year, "6M"), YTD: since(year, "YTD") }).map(([k, points]) => [k, withCds(points)]),
-  );
+  const today = byRange?.["1D"]?.map((p) => ({ ...p, value: p.value + cdsHere }));
+  const values: Charts = { ...byRange, "1Y": year, "6M": since(year, "6M"), YTD: since(year, "YTD"), ...(today && { "1D": today }) };
   const paid = data.chart_ranges?.balance[tab];
   const paidYear = paid?.["1Y"] ?? data.balance_history?.[tab];
   const balance: Charts<BalancePoint> | null = paidYear ? { ...paid, "1Y": paidYear, "6M": since(paidYear, "6M"), YTD: since(paidYear, "YTD") } : null;
@@ -234,7 +229,8 @@ export default function Home() {
         ) : (
           <ValueChart
             points={values[picker.range]!}
-            title={tab === "All" ? "Portfolio value" : `${tab} value`}
+            total={worth + cdsHere}
+            title={tab === "All" ? "Portfolio" : tab}
             proxy={proxy}
             day={{ usd: dayUsd, pct: worth - dayUsd ? (dayUsd / (worth - dayUsd)) * 100 : null }}
             covered={data.chart_ranges?.coverage[tab]?.[picker.range as "MAX"]}

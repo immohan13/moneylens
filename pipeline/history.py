@@ -43,11 +43,25 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
     return {k: [{"date": d, "value": round(v, 2)} for d, v in zip(weeks, vals)] for k, vals in out.items()}
 
 
-def balance_history(holdings: list[Holding], quotes: dict[str, dict]) -> dict[str, list[dict]]:
-    """Weekly balance and money paid in, for accounts of regular contributions (401k, 529).
+def _held_on(h: Holding, day: str) -> tuple[float, float]:
+    """Units held at the end of a day and what they cost, by average cost."""
+    units = cost = 0.0
+    for lot in sorted((l for l in h.lots if l["date"] <= day), key=lambda l: l["date"]):
+        n = float(lot["shares"])
+        if lot["type"].upper() in ("SELL", "SOLD"):
+            cost -= cost * min(1.0, n / units) if units else 0.0
+            units = max(0.0, units - n)
+        else:
+            units += n
+            cost += float(lot.get("total") or n * float(lot["price"]))
+    return units, cost
 
-    Uses the units held on each date, so it matches a plan statement's balance chart. Included are portfolios that hold
-    a fund and have a full record of dated purchases for everything in them, so a gifted stock doesn't hide the chart.
+
+def balance_history(holdings: list[Holding], quotes: dict[str, dict]) -> dict[str, list[dict]]:
+    """What a portfolio was really worth, and what its shares had cost, on each date.
+
+    Only for portfolios in dollars with a full record of dated trades for everything in them: without the dates there is
+    no telling what was held when. Something sold completely shows only if its trades are in the record.
     """
     by_portfolio: dict[str, list[Holding]] = {}
     for h in holdings:
@@ -55,25 +69,23 @@ def balance_history(holdings: list[Holding], quotes: dict[str, dict]) -> dict[st
     out = {}
     for name, hs in by_portfolio.items():
         hists = [(quotes.get(h.id) or {}).get("hist") for h in hs]
-        if not any(h.exchange == "FUND" for h in hs) or not all(h.lots_complete and hist and all(l.get("date") for l in h.lots) for h, hist in zip(hs, hists)):
+        if not all(h.lots_complete and h.currency == "USD" and hist and all(l.get("date") for l in h.lots) for h, hist in zip(hs, hists)):
             continue
-        points = []
+        points, latest = [], {}
         for d in sorted(set().union(*hists)):
             value = paid = 0.0
-            priced = True
-            for h, hist in zip(hs, hists):
-                held = [(-1 if lot["type"] in ("SELL", "SOLD") else 1, lot) for lot in h.lots if lot["date"] <= d]
-                if not held:
+            latest.update({h.id: hist[d] for h, hist in zip(hs, hists) if d in hist})
+            for h in hs:
+                units, cost = _held_on(h, d)
+                if not units:
                     continue  # not bought yet, so a stock that listed later needs no price here
-                if d not in hist:
-                    priced = False
+                if h.id not in latest:
                     break
-                value += sum(sign * float(lot["shares"]) for sign, lot in held) * hist[d]
-                paid += sum(sign * float(lot["shares"]) * float(lot["price"]) for sign, lot in held)
-            if not priced:
-                continue
-            if paid:
-                points.append({"date": d, "value": round(value, 2), "paid": round(paid, 2)})
+                value += units * latest[h.id]  # a fund's price can be a day or a week behind the stocks'
+                paid += cost
+            else:
+                if paid:
+                    points.append({"date": d, "value": round(value, 2), "paid": round(paid, 2)})
         if len(points) > 3:
             out[name] = points
     return out

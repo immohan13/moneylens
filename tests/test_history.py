@@ -38,6 +38,26 @@ def test_balance_history_counts_only_units_bought_so_far():
     assert [(p["value"], p["paid"]) for p in out["Plan"]] == [(50.0, 50.0), (55.0, 50.0), (120.0, 110.0), (140.0, 110.0)]
 
 
+def test_past_value_counts_only_shares_held_then():
+    # Today's 30 shares were never worth 30 x 100: on the day of that price there were only 10.
+    lots = [{"date": "2026-01-01", "type": "BUY", "shares": 10, "price": 90.0}, {"date": "2026-01-14", "type": "SELL", "shares": 5, "price": 60.0}, {"date": "2026-01-20", "type": "BUY", "shares": 25, "price": 40.0, "total": 1001.0}]
+    stock = Holding("P", "AAA", "US", "A", 30, None, None, lots=lots, lots_complete=True)
+    undated = Holding("Q", "BBB", "US", "B", 30, None, None)
+    rupees = Holding("R", "CCC", "NSE", "C", 30, None, None, lots=lots, lots_complete=True)
+    hist = {"hist": {"2025-12-26": 120.0, "2026-01-02": 100.0, "2026-01-09": 95.0, "2026-01-16": 60.0, "2026-01-23": 40.0}}
+    out = balance_history([stock, undated, rupees], {h.id: hist for h in (stock, undated, rupees)})
+    assert list(out) == ["P"]  # the others don't have what it takes
+    assert [(p["date"], p["value"], p["paid"]) for p in out["P"]] == [("2026-01-02", 1000.0, 900.0), ("2026-01-09", 950.0, 900.0), ("2026-01-16", 300.0, 450.0), ("2026-01-23", 1200.0, 1451.0)]
+
+
+def test_balance_carries_a_funds_last_price_into_a_new_week():
+    lots = [{"date": "2026-01-01", "type": "BUY", "shares": 1, "price": 10.0}]
+    fund, stock = (Holding("P", s, "US", s, 1, None, None, lots=lots, lots_complete=True) for s in ("FND", "AAA"))
+    weeks = {"2026-01-02": 10.0, "2026-01-09": 11.0, "2026-01-16": 12.0, "2026-01-23": 13.0}
+    out = balance_history([fund, stock], {fund.id: {"hist": weeks}, stock.id: {"hist": {**weeks, "2026-01-30": 20.0}}})
+    assert out["P"][-1] == {"date": "2026-01-30", "value": 33.0, "paid": 20.0}
+
+
 def test_fund_price_follows_its_benchmark_after_the_day_it_was_read():
     import pandas as pd
 

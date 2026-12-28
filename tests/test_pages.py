@@ -57,14 +57,13 @@ def test_chart_ends_at_the_total_when_cd_interest_came_after_the_last_session(ap
     data["value_history"]["All"] = data["value_history"]["All"][:-6] + [{**data["value_history"]["All"][-1], "date": data["value_history"]["All"][-6]["date"]}]
     (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
     total = f"${round(invested(data) + data['networth']['deposits'][0]['value']):,}"
-    chart = app.open().locator(".card", has=app.page.get_by_role("heading", name="Portfolio value"))
-    chart.get_by_role("button", name="1Y", exact=True).click()
+    chart = app.open().locator(".card", has=app.page.locator(".chart-panel"))
     assert total in chart.inner_text()
 
 
 def test_portfolio_chart_for_every_period(app):
     page = app.open()
-    chart = page.locator(".card", has=page.get_by_role("heading", name="Portfolio value"))
+    chart = page.locator(".card", has=page.locator(".chart-panel"))
     total = f"${round(invested(app.data) + app.data['networth']['deposits'][0]['value']):,}"
     assert [b.inner_text() for b in chart.get_by_role("button").all()] == list(PERIODS)
     assert chart.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
@@ -72,6 +71,10 @@ def test_portfolio_chart_for_every_period(app):
     for label in PERIODS:
         chart.get_by_role("button", name=label, exact=True).click()
         assert total in chart.inner_text() and not re.search("NaN|undefined|Infinity|Invalid", chart.inner_text())
+        axis = chart.locator(".recharts-yAxis-tick-labels text").all_text_contents()
+        # Not every purchase has a date, so the past is shown in percent: dollars would be money that was never there.
+        assert all(("$" in t) == (label == "1D") and ("%" in t) == (label != "1D") for t in axis), (label, axis)
+        assert ("how today's shares have performed" in chart.inner_text()) == (label != "1D")
         for side, least in (("x", 3 if label != "1D" else 1), ("y", 3)):
             labels = chart.locator(f".recharts-{side}Axis-tick-labels text").all_text_contents()
             assert len(labels) >= least and len(labels) == len(set(labels)), (label, labels)
@@ -132,6 +135,7 @@ def _height(locator) -> float:
 def test_retirement_chart_shows_growth_and_money_paid_in(app):
     page = app.open(tab="Retirement")
     text = page.locator("main").inner_text()
+    assert page.get_by_text("since ").last.bounding_box()["x"] > 640  # the total stays on the right
     assert "Retirement balance" in text and "Paid in $4,450" in text and "estimated from SPY" in text
     assert _height(page.locator(".recharts-area-curve")) > 40  # used to be a flat line
     assert _height(page.locator(".recharts-line-curve")) > 10

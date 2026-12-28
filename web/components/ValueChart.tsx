@@ -16,41 +16,48 @@ function amounts(values: number[]) {
 
 const PERIOD = { "1D": "", "5D": "over the last 5 trading days", "1M": "over the past month", "6M": "over the past 6 months", YTD: "since the start of the year", "1Y": "over the past year", "5Y": "over the past 5 years" };
 
-export function ValueChart({ points, title, proxy, day, covered, until, ...picker }: { points: Point[]; title: string; proxy?: string; day: { usd: number; pct: number | null }; covered?: number; until?: string } & Picker) {
+/** A tab without a full record of purchase dates. What was held in the past isn't known, so beyond a day this shows how
+ * today's shares have performed, in percent: dollars would look like money that was never there. */
+export function ValueChart({ points, total, title, proxy, day, covered, until, ...picker }: { points: Point[]; total: number; title: string; proxy?: string; day: { usd: number; pct: number | null }; covered?: number; until?: string } & Picker) {
   const { range } = picker;
   const first = points[0].value;
   const last = points[points.length - 1].value;
   const oneDay = range === "1D";
   const change = oneDay ? day.pct : first ? ((last - first) / first) * 100 : null;
   const up = oneDay ? day.usd >= 0 : last >= first;
+  const shown = oneDay ? points : points.map((p) => ({ ...p, value: (p.value / first - 1) * 100 }));
   return (
     <div className="card">
       <div className="topbar" style={{ marginBottom: 10 }}>
         <div className="max-w-[760px] flex-1 basis-[320px]">
-          <h2 style={{ marginBottom: 2 }}>{title}</h2>
+          <h2 style={{ marginBottom: 2 }}>{oneDay ? title : `${title}: how today's shares have performed`}</h2>
           <div className="small muted">
             {oneDay
               ? "Each market's latest trading day, one after the other, in your local time."
-              : `What the shares you hold today were worth ${range === "MAX" ? `since ${points[0].date.slice(0, 4)}` : PERIOD[range]}. This isn't your profit: it ignores when you bought and anything you sold.`}
+              : `Price change of the shares you hold today ${range === "MAX" ? `since ${points[0].date.slice(0, 4)}` : PERIOD[range]}. This isn't your profit or your past balance: not all of these purchases have dates, so what you held back then isn't known.`}
             {!oneDay && covered != null && covered < 95 && ` About ${100 - covered}% of today's value has no prices that far back, so it's held at its first known price.`}
             {!oneDay && proxy ? ` Past values of funds without a public price are estimated from ${proxy}.` : ""}
           </div>
         </div>
         <div className="text-right">
-          <div className="num text-lg font-bold">{moneyBig(last)}</div>
+          <div className="num text-lg font-bold">{moneyBig(total)}</div>
           <div className={`num text-sm font-semibold ${up ? "text-up" : "text-down"}`}>
             {oneDay ? `${signedMoney(day.usd)} (${pct(change)})` : pct(change, 1)} {range}
           </div>
         </div>
       </div>
-      <PriceChart points={points} up={up} name="Value" format={moneyBig} {...amounts(points.map((p) => p.value))} prevClose={first} until={until} {...picker} />
+      {oneDay ? (
+        <PriceChart points={shown} up={up} name="Value" format={moneyBig} {...amounts(points.map((p) => p.value))} prevClose={first} until={until} {...picker} />
+      ) : (
+        <PriceChart points={shown} up={up} name="Change" format={(v) => pct(v, 1)} tick={(v) => `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`} {...picker} />
+      )}
     </div>
   );
 }
 
 export type BalancePoint = Point & { paid: number };
 
-/** Account balance next to the money paid in, for 401k/529-style accounts; the gap between the lines is growth. */
+/** What a tab with a full record of purchase dates was really worth, next to what its shares had cost. */
 export function BalanceChart({ points, title, proxy, ...picker }: { points: BalancePoint[]; title: string; proxy?: string } & Picker) {
   const first = points[0];
   const last = points[points.length - 1];
@@ -61,11 +68,11 @@ export function BalanceChart({ points, title, proxy, ...picker }: { points: Bala
   const signed = (v: number) => `${v < 0 ? "-" : "+"}${moneyBig(Math.abs(v))}`;
   return (
     <div className="card">
-      <div className="topbar" style={{ marginBottom: 6 }}>
-        <div>
+      <div className="topbar" style={{ marginBottom: 10 }}>
+        <div className="max-w-[760px] flex-1 basis-[320px]">
           <h2 style={{ marginBottom: 2 }}>{title}</h2>
           <div className="small muted">
-            What the account was worth, including contributions. The gap between the lines is your gain.
+            What the shares you held on each day were worth, next to what you had paid for them. The gap between the lines is your gain. Anything you sold completely is missing if it isn&apos;t in your trades.
             {proxy ? ` Prices between contributions are estimated from ${proxy}.` : ""}
           </div>
           <div className="num small mt-2 flex flex-wrap gap-x-4 gap-y-1">
