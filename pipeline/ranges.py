@@ -59,7 +59,7 @@ def long_ranges(holdings: list[Holding], quotes: dict[str, dict], close: pd.Data
     first = {i: s.index[0] for i, s in daily.items()}
     table = table.ffill().bfill()
     index, today = table.index, table.index[-1]
-    fx = close["INR=X"].dropna() if "INR=X" in close else pd.Series(dtype=float)
+    fx = prices.clean_rates(close["INR=X"]) if "INR=X" in close else pd.Series(dtype=float)
     fx = fx.reindex(fx.index.union(index)).ffill().bfill().reindex(index) if len(fx) else pd.Series(prices.DEFAULT_INR, index=index)
 
     value, coverage = {}, {}

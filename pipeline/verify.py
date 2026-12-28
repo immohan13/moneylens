@@ -205,6 +205,9 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
         r.near(m["day_pct"], (m["price"] / m["prev_close"] - 1) * 100, f"{m['name']} day change", 0.02)
         r.ok(abs(m["day_pct"]) < (12 if m["unit"] == "points" else 20), f"{m['name']}: moved {m['day_pct']:+.1f}% in a day; check for a bad quote")
         r.near(m["values"][-1], m["price"], f"{m['name']} chart end")
+        if m["id"] == "usdinr" and not any("Markets:" in w and "USD/INR" in w for w in data.get("warnings") or []):
+            r.near(m["price"], fx, "USD/INR on the Markets tab vs the header", 0.0001)
+            r.near(m["day_pct"], (data.get("usd_inr_change") or {}).get("day_pct"), "USD/INR day change on the Markets tab vs the header", 0.005)
         if m.get("intraday"):
             times, within = m["intraday"]["times"], m["intraday"]["values"]
             r.near(within[-1], m["price"], f"{m['name']} 1-day chart end")

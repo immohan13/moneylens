@@ -16,6 +16,16 @@ DEFAULT_INR = 92.0  # only if no exchange rate can be found
 FX_HISTORY: dict[str, float] = {}
 # USD/INR change vs the previous daily close and vs a year ago, from the same call.
 FX_CHANGE: dict[str, float | None] = {}
+# The USD/INR quote itself, from the same call.
+FX_QUOTE: dict = {}
+
+
+def clean_rates(s: pd.Series) -> pd.Series:
+    """Exchange rates without the source's odd wrong day: one that is over 4% away from the days around it."""
+    s = s.dropna()
+    wrong = (s / s.rolling(11, center=True, min_periods=1).median() - 1).abs() > 0.04
+    wrong.iloc[-1:] = False  # today's has no days after it to compare with
+    return s[~wrong]
 
 
 def _quote_from_series(s: pd.Series) -> dict | None:
@@ -254,11 +264,13 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
     usd_inr = None
     FX_HISTORY.clear()
     FX_CHANGE.clear()
+    FX_QUOTE.clear()
     if "INR=X" in close and close["INR=X"].dropna().size:
         usd_inr = float(close["INR=X"].dropna().iloc[-1])
         FX_HISTORY.update(_weekly(close["INR=X"].dropna()))
         fx = _quote_from_series(close["INR=X"])
         if fx:
+            FX_QUOTE.update(fx)
             FX_CHANGE.update(day_pct=_pct(fx["price"], fx["prev_close"]), year_pct=fx["change_1y_pct"])
 
     quotes: dict[str, dict] = {}

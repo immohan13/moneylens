@@ -318,8 +318,14 @@ def main(argv: list[str] | None = None) -> int:
     saved = OUT / "portfolio.json"
     previous = json.loads(saved.read_text(encoding="utf-8")).get("markets", []) if saved.exists() else []
     held = {h.yf_symbol: quotes[h.id] for h in holdings if h.yf_symbol and h.id in quotes and not quotes[h.id].get("late")}
+    if prices.FX_QUOTE:
+        held["INR=X"] = prices.FX_QUOTE  # the rate everything else is converted at
     market_rows, market_warnings = markets.build(held, usd_inr, previous)
     warnings += market_warnings
+    fx_change = dict(prices.FX_CHANGE)
+    for m in market_rows:
+        if m["id"] == "usdinr" and m["price"] == round(usd_inr, 4):
+            fx_change["year_pct"] = markets.year_change(m)  # so the header and the chart agree
 
     current_usd = {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}
     chart_ranges, chart_warnings = ranges.build(holdings, quotes, current_usd)
@@ -329,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     portfolio = {
         "generated_at": now,
         "usd_inr": round(usd_inr, 4),
-        "usd_inr_change": prices.FX_CHANGE,
+        "usd_inr_change": fx_change,
         "ai_model": llm.label,
         "taste": {k: t["label"] for k, t in taste["topics"].items()},
         "warnings": warnings,

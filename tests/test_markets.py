@@ -53,6 +53,23 @@ def test_one_day_chart_covers_only_the_latest_session_and_ends_at_the_price_show
     assert markets._intraday(late, "America/New_York", q)["times"] == ["00:00", "00:05", "23:55", "23:59"]
 
 
+def test_a_wrong_exchange_rate_is_dropped_but_a_real_slide_stays():
+    days = pd.bdate_range("2026-01-01", periods=30)
+    rates = pd.Series(50.0, index=days)
+    rates.iloc[10] = 52.5
+    slide = pd.Series([50.0] * 10 + [52.5] * 20, index=days)
+    assert prices.clean_rates(rates).tolist() == [50.0] * 29
+    assert prices.clean_rates(slide).tolist() == slide.tolist()
+    rates.iloc[-1] = 53.0
+    assert prices.clean_rates(rates).iloc[-1] == 53.0  # today's rate always counts
+
+
+def test_year_change_starts_on_or_before_the_same_day_a_year_ago():
+    m = {"as_of": "2026-06-14", "price": 110.0, "dates": ["2025-06-12", "2025-06-13", "2025-06-16", "2026-06-14"], "values": [90.0, 100.0, 105.0, 110.0]}
+    assert markets.year_change(m) == pytest.approx(10)
+    assert markets.year_change({**m, "dates": m["dates"][2:], "values": m["values"][2:]}) is None
+
+
 def test_summary_ranges_use_the_right_period():
     days = pd.bdate_range("2024-01-01", "2026-06-12")
     s = pd.Series(100.0, index=days)

@@ -144,8 +144,8 @@ export type Dividends = {
 export type Market = {
   id: string;
   name: string;
-  group: "US" | "India" | "Commodities";
-  unit: "points" | "ounce" | "barrel";
+  group: "Currency" | "US" | "India" | "Commodities";
+  unit: "points" | "ounce" | "barrel" | "rupees";
   price: number;
   prev_close: number;
   day_pct: number;

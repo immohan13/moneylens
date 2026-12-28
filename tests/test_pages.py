@@ -166,6 +166,17 @@ def test_market_strip_opens_the_markets_tab(app):
     assert "₹86,807 per 10 grams" in page.get_by_role("region", name="Gold", exact=True).inner_text()
 
 
+def test_exchange_rate_chart_is_first_and_agrees_with_the_header(app):
+    page = app.open(tab="Markets")
+    assert page.locator("main section[id^=market-]").first.get_attribute("aria-label") == "USD/INR"
+    card_text = page.get_by_role("region", name="USD/INR", exact=True).inner_text()
+    assert "₹90.00 per US dollar" in card_text and "(+0.50%)" in card_text and "London time" in card_text
+    page.get_by_role("button", name="1Y", exact=True).click()
+    page.get_by_role("region", name="USD/INR", exact=True).get_by_text("+12.5%").wait_for()
+    assert "+12.50% 1Y" in page.locator("header").inner_text().replace("\n", " ")
+    assert "USD/INR" not in page.get_by_label("Market prices").inner_text()
+
+
 def test_market_charts_for_every_range(app):
     page = app.open(tab="Markets")
     sp = page.get_by_role("region", name="S&P 500", exact=True)
@@ -173,8 +184,8 @@ def test_market_charts_for_every_range(app):
     assert page.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
     for label in ("1D", "1M", "6M", "1Y", "5Y", "Max"):
         page.get_by_role("button", name=label, exact=True).click()
-        assert page.locator(".recharts-reference-line-line").count() == (7 if label == "1D" else 0)
-        assert page.locator(".recharts-area-curve").count() == 7
+        assert page.locator(".recharts-reference-line-line").count() == (8 if label == "1D" else 0)
+        assert page.locator(".recharts-area-curve").count() == 8
         change = float(re.search({"Max": r"Since \d{4}"}.get(label, label) + r"\s+([+-][\d.,]+)%", sp.inner_text())[1].replace(",", ""))
         if label == "1D":
             text = sp.inner_text()
@@ -197,7 +208,7 @@ def test_market_without_prices_within_the_day_says_so(app):
     page = app.open(tab="Markets")
     assert page.get_by_text("No prices within this day").count() == 2
     page.get_by_role("button", name="1M", exact=True).click()
-    assert page.locator(".recharts-area-curve").count() == 7
+    assert page.locator(".recharts-area-curve").count() == 8
 
 
 def test_net_worth_lists_every_tab_and_adds_up(app):

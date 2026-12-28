@@ -114,7 +114,9 @@ def _download(symbols, period="1y", actions=False, interval="1d", **_):
     for s in symbols:
         # Gold's and WTI's contracts are unknown here, as when Yahoo has no data for them.
         first, prev, last = MARKET.get(s) or CONTRACTS.get(s[:2], (None, None, np.nan))
-        prices = np.full(len(days), np.nan) if first is None else np.append(np.linspace(first, prev, len(days) - 1), last)
+        # Flat until a year ago, so every period agrees on the price then.
+        flat = max(0, days.searchsorted(end - pd.DateOffset(years=1), side="right") - 1)
+        prices = np.full(len(days), np.nan) if first is None else np.concatenate([np.full(flat, float(first)), np.linspace(first, prev, len(days) - 1 - flat), [last]])
         prices[-1] = last
         table["Close", s] = table["Adj Close", s] = prices
         if actions:

@@ -10,10 +10,13 @@ import { dateAxis, evenly, monthsOf, type RangeLabel, RANGES, showDate as show, 
 
 export const MARKETS_TAB = "Markets";
 
-const UNIT = { points: "", ounce: "per ounce", barrel: "per barrel" };
+const UNIT = { points: "", ounce: "per ounce", barrel: "per barrel", rupees: "per US dollar" };
+const SIGN = { points: "", ounce: "$", barrel: "$", rupees: "₹" };
+const ZONE = { Currency: "London", US: "New York", India: "India", Commodities: "New York" };
+const TITLE = { Currency: "Currency", US: "US", India: "India", Commodities: "Gold and oil" };
 
 const price = (m: Market, v: number) =>
-  `${m.unit === "points" ? "" : "$"}${v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `${SIGN[m.unit]}${v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const clock = (t: string) => {
   const [h, min] = t.split(":").map(Number);
@@ -29,7 +32,7 @@ function inRange(m: Market, months: number) {
 export function MarketStrip({ markets, onSelect }: { markets: Market[]; onSelect: (id: string) => void }) {
   return (
     <section aria-label="Market prices" className="mb-5 flex overflow-x-auto rounded-2xl border border-line bg-card shadow-sm">
-      {markets.map((m) => (
+      {markets.filter((m) => m.group !== "Currency").map((m) => ( // the header already shows the exchange rate
         <button
           key={m.id}
           onClick={() => onSelect(m.id)}
@@ -47,7 +50,9 @@ export function MarketStrip({ markets, onSelect }: { markets: Market[]; onSelect
   );
 }
 
-function MarketCard({ m, range }: { m: Market; range: RangeLabel }) {
+function MarketCard({ m, range: chosen }: { m: Market; range: RangeLabel }) {
+  const waiting = chosen === "1D" && !m.intraday;
+  const range = waiting ? "1M" : chosen;
   const months = monthsOf(range);
   const points = inRange(m, months);
   const oneDay = !months;
@@ -72,13 +77,10 @@ function MarketCard({ m, range }: { m: Market; range: RangeLabel }) {
             {price(m, Math.abs(day))} ({pct(m.day_pct)})
           </div>
           <div className="small muted">{show(m.as_of, { weekday: "short", month: "short", day: "numeric" })}</div>
-          {oneDay && points.length > 0 && <div className="small muted">{m.group === "India" ? "India" : "New York"} time</div>}
+          {oneDay && points.length > 0 && <div className="small muted">{ZONE[m.group]} time</div>}
         </div>
       </div>
       <div style={{ width: "100%", height: 190 }}>
-        {points.length === 0 ? (
-          <p className="small muted grid h-full place-items-center">No prices within this day. Choose a longer range.</p>
-        ) : (
         <ResponsiveContainer>
           <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <defs>
@@ -89,7 +91,7 @@ function MarketCard({ m, range }: { m: Market; range: RangeLabel }) {
             </defs>
             <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
             <XAxis dataKey="date" ticks={ticks} tickFormatter={format} minTickGap={12} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
-            <YAxis tickFormatter={(v: number) => v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { maximumFractionDigits: 2 })} width={58} domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
+            <YAxis tickFormatter={(v: number) => v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { maximumFractionDigits: m.unit === "rupees" ? 3 : 2 })} width={58} domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <Tooltip
               contentStyle={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow)" }}
               labelFormatter={(d) => (oneDay ? clock(String(d)) : show(String(d), { month: "short", day: "numeric", year: "numeric" }))}
@@ -99,8 +101,8 @@ function MarketCard({ m, range }: { m: Market; range: RangeLabel }) {
             <Area type="linear" dataKey="value" stroke={stroke} strokeWidth={2} fill={`url(#fill-${m.id})`} isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
-        )}
       </div>
+      {waiting && <p className="small muted" style={{ margin: "6px 0 0" }}>No prices within this day yet, so this shows 1 month.</p>}
       <div className="num small mt-2 flex flex-wrap justify-between gap-x-4">
         <span>
           {range === "Max" ? `Since ${points[0].date.slice(0, 4)}` : range} <b className={tone(change)}>{pct(change, oneDay ? 2 : 1)}</b>
@@ -130,12 +132,12 @@ export function MarketsView({ markets, focus }: { markets: Market[]; focus: { id
         <div className="small muted">Prices from your last refresh, not live. For information only; they aren&apos;t part of your totals.</div>
         <RangeButtons ranges={RANGES.map((r) => r.label)} value={range} onChange={setRange} />
       </div>
-      {["US", "India", "Commodities"].map((group) => {
+      {(["Currency", "US", "India", "Commodities"] as const).map((group) => {
         const list = markets.filter((m) => m.group === group);
         return (
           list.length > 0 && (
             <div key={group} className="mb-6">
-              <h2>{group === "Commodities" ? "Gold and oil" : group}</h2>
+              <h2>{TITLE[group]}</h2>
               <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))]">
                 {list.map((m) => (
                   <MarketCard key={m.id} m={m} range={range} />
@@ -145,7 +147,7 @@ export function MarketsView({ markets, focus }: { markets: Market[]; focus: { id
           )
         );
       })}
-      <p className="small muted">1D is the latest trading day, and its dotted line is the close before it. Gold and oil are futures prices in US dollars; their 1D charts end at the day&apos;s closing price, which can differ a little from the last trade. Changes compare closing prices, and the 52-week range uses closing prices too.</p>
+      <p className="small muted">USD/INR is the market rate; banks and transfer services usually give you less. 1D is the latest trading day, and its dotted line is the close before it. Gold and oil are futures prices in US dollars; their 1D charts end at the day&apos;s closing price, which can differ a little from the last trade. Changes compare closing prices, and the 52-week range uses closing prices too.</p>
     </>
   );
 }
