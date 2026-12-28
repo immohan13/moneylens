@@ -5,6 +5,7 @@ on the dashboard, and the 1-day chart starts at that value less today's change.
 """
 
 import logging
+from dataclasses import replace
 from datetime import datetime
 
 import pandas as pd
@@ -42,6 +43,33 @@ def _daily(holdings: list[Holding], quotes: dict[str, dict], close: pd.DataFrame
     return out
 
 
+def _with_splits(h: Holding, splits: pd.Series | None) -> Holding:
+    """Prices from the past are given in today's shares, so shares traded before a split are counted that way too."""
+    splits = splits[splits > 0] if splits is not None else pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+    lots = []
+    for l in h.lots:
+        shares, price, times = float(l["shares"]), float(l["price"]), float(splits[splits.index > pd.Timestamp(l["date"])].prod())
+        lots.append({**l, "shares": shares * times, "price": price / times, "total": float(l.get("total") or shares * price)})
+    return replace(h, lots=lots)
+
+
+def _closed_prices(closed: list[Holding], close: pd.DataFrame, adjusted: pd.DataFrame, index: pd.DatetimeIndex) -> dict[str, pd.Series]:
+    """Daily prices of what was sold, on the given days."""
+    out = {}
+    for h in closed:
+        if h.id in out:
+            continue
+        if h.proxy and h.proxy in adjusted:
+            s = prices.track_series(adjusted[h.proxy], prices.known_prices(closed, h), h.manual_price, h.manual_price_date)
+        else:
+            s = close[h.yf_symbol].dropna() if h.yf_symbol and h.yf_symbol in close else None
+        if s is None or s.empty:  # no longer listed: a straight line between the prices it was traded at
+            traded = pd.Series({pd.Timestamp(l["date"]): float(l.get("total") or 0) / float(l["shares"]) or float(l["price"]) for l in h.lots})
+            s = traded.reindex(traded.index.union(index)).interpolate(method="time")
+        out[h.id] = s.reindex(s.index.union(index)).ffill().bfill().reindex(index)
+    return out
+
+
 def _last_of_each(index: pd.DatetimeIndex, period: str, start: pd.Timestamp) -> pd.DatetimeIndex:
     index = index[index >= start]
     return index[~index.to_period(period).duplicated(keep="last")].union(index[:1])
@@ -75,7 +103,7 @@ def _rates(close: pd.DataFrame, index: pd.DatetimeIndex) -> pd.Series:
     return fx.reindex(fx.index.union(index)).ffill().bfill().reindex(index) if len(fx) else pd.Series(prices.DEFAULT_INR, index=index)
 
 
-def long_ranges(holdings: list[Holding], daily: dict[str, pd.Series], close: pd.DataFrame, current_usd: dict[str, float]) -> tuple[dict, dict, dict]:
+def long_ranges(holdings: list[Holding], daily: dict[str, pd.Series], close: pd.DataFrame, current_usd: dict[str, float], closed: list[Holding] = (), adjusted: pd.DataFrame | None = None) -> tuple[dict, dict, dict]:
     """(value, balance, coverage) per tab for 1M, 1Y, 5Y and MAX. Coverage is the share of today's value that already had a
     price when the range starts; the rest is held at its first price."""
     if not daily:
@@ -115,7 +143,9 @@ def long_ranges(holdings: list[Holding], daily: dict[str, pd.Series], close: pd.
         coverage[tab] = {k: round(covered(rows[k][0] + pd.Timedelta(days=7)) * 100) for k in value[tab]}
 
     balance: dict[str, dict] = {}
-    bought = [l["date"] for h in holdings for l in h.lots if l.get("date")]
+    past = _closed_prices(closed, close, adjusted if adjusted is not None else close, index)
+    held_prices = {**past, **{i: table[i] for i in daily}}
+    bought = [l["date"] for h in [*holdings, *closed] for l in h.lots if l.get("date")]
     opened = pd.Timestamp(min(bought)) if bought else today
     for k, ds in {
         "5D": index[-6:],
@@ -124,8 +154,8 @@ def long_ranges(holdings: list[Holding], daily: dict[str, pd.Series], close: pd.
         "5Y": _last_of_each(index, "W", _on_or_before(index, today - pd.DateOffset(years=5))),
         "MAX": _last_of_each(index, "M", _on_or_before(index, opened)),
     }.items():
-        hist = {i: {"hist": {d.strftime("%Y-%m-%d"): float(table[i][d]) for d in ds}} for i in daily}
-        for tab, points in balance_history(holdings, hist).items():
+        hist = {i: {"hist": {d.strftime("%Y-%m-%d"): float(s[d]) for d in ds}} for i, s in held_prices.items()}
+        for tab, points in balance_history([*holdings, *closed], hist).items():
             balance.setdefault(tab, {})[k] = points
     return value, balance, coverage
 
@@ -270,21 +300,24 @@ def one_day(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, pd
     return out
 
 
-def build(holdings: list[Holding], quotes: dict[str, dict], current_usd: dict[str, float], followed: list[Holding] = ()) -> tuple[dict, dict[str, dict], list[str]]:
+def build(holdings: list[Holding], quotes: dict[str, dict], current_usd: dict[str, float], followed: list[Holding] = (), closed: list[Holding] = ()) -> tuple[dict, dict[str, dict], list[str]]:
     """({"value": {tab: {range: points}}, "balance": ..., "coverage": ..., "until": ...}, {holding id: price chart}, warnings).
 
-    `followed` are stocks that aren't owned: they get a price chart and nothing else."""
+    `followed` are stocks that aren't owned: they get a price chart and nothing else. `closed` were sold: they only
+    count in what a tab was worth in the past."""
     priced = [*holdings, *followed]
-    symbols = sorted({s for h in priced for s in (h.yf_symbol or h.proxy,) if s} | {"INR=X"})
-    out, companies, warnings = {"value": {}, "balance": {}, "coverage": {}, "until": {}}, {}, []
+    symbols = sorted({s for h in [*priced, *closed] for s in (h.yf_symbol or h.proxy,) if s} | {"INR=X"})
+    out, companies, warnings = {"value": {}, "balance": {}, "coverage": {}, "until": {}, "sold": sorted({h.portfolio for h in closed})}, {}, []
     daily, close, volume = {}, pd.DataFrame(), pd.DataFrame()
     bars = prices.intraday(sorted({quotes[h.id].get("contract") or h.yf_symbol for h in priced if h.yf_symbol and h.id in quotes}))
     try:
-        df = yf.download(symbols, period="max", interval="1d", auto_adjust=False, progress=False, threads=True)
+        df = yf.download(symbols, period="max", interval="1d", auto_adjust=False, actions=True, progress=False, threads=True)
+        splits = df["Stock Splits"] if "Stock Splits" in df.columns.get_level_values(0) else {}
+        closed = [_with_splits(h, splits[h.yf_symbol] if h.yf_symbol in splits else None) for h in closed]
         close, volume = prices.join_demergers(df["Close"], holdings), df["Volume"]
         daily = _daily(priced, quotes, close, df["Adj Close"])
         owned = {h.id for h in holdings}
-        out["value"], out["balance"], out["coverage"] = long_ranges(holdings, {i: s for i, s in daily.items() if i in owned}, close, current_usd)
+        out["value"], out["balance"], out["coverage"] = long_ranges(holdings, {i: s for i, s in daily.items() if i in owned}, close, current_usd, closed, df["Adj Close"])
     except Exception as e:  # noqa: BLE001
         log.warning("charts: %s", e)
         warnings.append("Charts: only some periods are available right now; the longer price history couldn't be read.")

@@ -141,6 +141,17 @@ def test_retirement_chart_shows_growth_and_money_paid_in(app):
     assert _height(page.locator(".recharts-line-curve")) > 10
 
 
+def test_balance_with_sold_stocks_does_not_call_reinvested_money_added(app):
+    data = json.loads(json.dumps(app.data))
+    data["chart_ranges"]["sold"] = ["Retirement"]
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    page = app.open(tab="Retirement")
+    page.get_by_text("including everything you've sold since").wait_for()
+    text = page.locator("main .card", has=page.locator(".chart-panel")).inner_text()
+    gain = invested(data, "Retirement") - 4450
+    assert "Cost $4,450" in text and f"+${round(gain):,} on what you hold now" in text and "added" not in text
+
+
 def test_home_tab_has_value_equity_and_interest_lines(app):
     page = app.open(tab="Home")
     page.locator(".recharts-wrapper path.recharts-curve").first.wait_for()

@@ -9,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 from . import bse, dividends, extract, history, markets, networth, prices, ranges, returns, sec, watchlist
-from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE, write_json
-from .holdings import Holding, load_all
+from .config import HOLDINGS_FILE, HOME, OUT, PAST_TRADES_FILE, TRANSACTIONS_FILE, write_json
+from .holdings import Holding, load_all, load_closed
 from .insights import LLM, ai_priority, company_insight, portfolio_digest, write_insights
 from .news import fetch_news
 from .prices import fetch_quotes
@@ -273,8 +273,9 @@ def main(argv: list[str] | None = None) -> int:
         written = write_insights(writer, taste, [(c, r) for _, _, c, r in waiting], args.ai_new, today.isoformat())
 
     current_usd = {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}
-    chart_ranges, price_charts, chart_warnings = ranges.build(holdings, quotes, current_usd, followed)
-    warnings += chart_warnings
+    closed, closed_warnings = load_closed(TRANSACTIONS_FILE, PAST_TRADES_FILE, set(totals))
+    chart_ranges, price_charts, chart_warnings = ranges.build(holdings, quotes, current_usd, followed, closed)
+    warnings += closed_warnings + chart_warnings
 
     rows, security_rows, researched = [], [], {}
     since = {r["id"]: r["added"] for r in watched}

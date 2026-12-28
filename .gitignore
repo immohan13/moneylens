@@ -24,4 +24,5 @@ accounts.json.tmp
 users/
 dividends.csv
 watchlist.csv
+past_trades.csv
 watchlist.csv.tmp

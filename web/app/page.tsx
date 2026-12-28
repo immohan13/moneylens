@@ -252,7 +252,7 @@ export default function Home() {
 
       {picker.ranges.length > 0 &&
         (balance && picker.range !== "1D" ? (
-          <BalanceChart points={balance[picker.range]!} title={`${tab} balance`} proxy={proxy} {...picker} />
+          <BalanceChart points={balance[picker.range]!} title={`${tab} balance`} proxy={proxy} sold={data.chart_ranges?.sold?.includes(tab)} {...picker} />
         ) : (
           <ValueChart
             points={values[picker.range]!}

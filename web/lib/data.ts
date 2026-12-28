@@ -205,6 +205,8 @@ export type Portfolio = {
     coverage: Record<string, Partial<Record<"1M" | "1Y" | "5Y" | "MAX", number>>>;
     /** When the trading day of the 1D chart ends, if it was still going on. */
     until?: Record<string, string>;
+    /** Tabs whose balance also counts what has been sold since. */
+    sold?: string[];
   };
 };
 

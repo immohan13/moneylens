@@ -168,6 +168,33 @@ def merge(holdings: list[Holding], positions: list[Position]) -> tuple[list[Hold
     return out, warnings
 
 
+def load_closed(transactions_path: Path | None, past_path: Path | None, portfolios: set[str]) -> tuple[list[Holding], list[str]]:
+    """What you no longer own, for charts of the past only: positions sold completely in your transactions, and those in
+    past_trades.csv (same columns, plus an optional Proxy: a public fund that moved like one without public prices)."""
+    out, warnings = [], []
+    for path in (transactions_path, past_path):
+        if not path or not path.exists():
+            continue
+        proxies = {}
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                if (r.get("Proxy") or "").strip():
+                    proxies[(r.get("Ticker") or "").split(":")[-1]] = r["Proxy"].strip()
+        for p in load_positions(path):
+            if p.quantity > QTY_TOLERANCE:
+                if path == past_path:
+                    warnings.append(f"{path.name}: {p.symbol} still has {p.quantity:g} shares after its last sale, so it's left out of the charts")
+                continue
+            if p.portfolio not in portfolios or not all(l["date"] for l in p.lots):
+                continue
+            h = _from_position(p)
+            h.quantity, h.lots_complete, h.proxy = 0.0, True, proxies.get(p.symbol)
+            if h.exchange == "FUND":
+                h.asset_type, h.manual_price, h.manual_price_date = "fund", p.lots[-1]["price"], p.lots[-1]["date"]
+            out.append(h)
+    return out, warnings
+
+
 def load_all(holdings_path: Path, transactions_path: Path | None) -> tuple[list[Holding], list[str]]:
     holdings = load_holdings(holdings_path) if holdings_path.exists() else []
     if transactions_path and transactions_path.exists():

@@ -33,6 +33,7 @@ def _personal_or_example(env: str, name: str, group: tuple[str, ...] = ()) -> Pa
 _DATA = ("holdings.csv", "transactions.csv")
 HOLDINGS_FILE = _personal_or_example("HOLDINGS_FILE", "holdings.csv", _DATA)
 TRANSACTIONS_FILE = _personal_or_example("TRANSACTIONS_FILE", "transactions.csv", _DATA)
+PAST_TRADES_FILE = HOME / "past_trades.csv"  # optional; no sample
 TASTE_FILE = _personal_or_example("TASTE_FILE", "taste.yaml")
 PERSONAL_FILE = _personal_or_example("PERSONAL_FILE", "personal.yaml")
 SEC_USER_AGENT = os.getenv("SEC_USER_AGENT", "moneylens personal-research admin@example.com")

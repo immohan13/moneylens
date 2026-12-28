@@ -24,7 +24,7 @@ import sys
 from .config import ROOT
 
 PRIVATE_PATHS = re.compile(
-    r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|watchlist\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
+    r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|past_trades\.csv|watchlist\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
     r"|^web/public/data/|^web/out(-demo|-test)?/|^\.cache/|^users/"
     # Broker exports, statements, keys and screenshots. Images are allowed only if the path says they show the demo.
     r"|^(?!.*\.example\.csv$).*\.(csv|xlsx?|pdf|ofx|qfx|pem|key|pfx)$"
@@ -71,7 +71,7 @@ def private_terms(root=ROOT) -> set[str]:
         if len(v) >= 3 and v.lower() not in COMMON and re.search(r"[A-Za-z0-9]{3}", v):
             terms.add(v)
 
-    for name, cols in (("holdings.csv", ("portfolio", "symbol", "name", "yf_symbol")), ("transactions.csv", ("Portfolio", "Asset Name", "Ticker")), ("watchlist.csv", ("symbol", "name"))):
+    for name, cols in (("holdings.csv", ("portfolio", "symbol", "name", "yf_symbol")), ("transactions.csv", ("Portfolio", "Asset Name", "Ticker")), ("past_trades.csv", ("Asset Name", "Ticker")), ("watchlist.csv", ("symbol", "name"))):
         p = root / name
         if p.exists():
             with p.open(encoding="utf-8-sig", newline="") as f:
@@ -122,7 +122,7 @@ def _amounts(text: str) -> set[str]:
 
 def private_amounts(root=ROOT) -> set[str]:
     found: set[str] = set()
-    for name in ("holdings.csv", "transactions.csv", "dividends.csv"):
+    for name in ("holdings.csv", "transactions.csv", "dividends.csv", "past_trades.csv"):
         p = root / name
         if p.exists():
             with p.open(encoding="utf-8-sig", newline="") as f:
