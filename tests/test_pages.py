@@ -7,6 +7,7 @@ import pytest
 
 from offline import TABS
 
+PERIODS = ("1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX")
 ALL_TABS = ["Markets", "All", *TABS, "CDs", "Home", "Net worth"]
 
 
@@ -65,10 +66,10 @@ def test_portfolio_chart_for_every_period(app):
     page = app.open()
     chart = page.locator(".card", has=page.get_by_role("heading", name="Portfolio value"))
     total = f"${round(invested(app.data) + app.data['networth']['deposits'][0]['value']):,}"
-    assert [b.inner_text() for b in chart.get_by_role("button").all()] == ["1D", "1M", "6M", "1Y", "5Y", "Max"]
+    assert [b.inner_text() for b in chart.get_by_role("button").all()] == list(PERIODS)
     assert chart.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
     assert dollars(chart.locator(".text-sm.num").inner_text()) == pytest.approx(dollars(card(page, "Day change").inner_text()), abs=0.01)
-    for label in ("1D", "1M", "6M", "1Y", "5Y", "Max"):
+    for label in PERIODS:
         chart.get_by_role("button", name=label, exact=True).click()
         assert total in chart.inner_text() and not re.search("NaN|undefined|Infinity|Invalid", chart.inner_text())
         for side, least in (("x", 3 if label != "1D" else 1), ("y", 3)):
@@ -171,7 +172,7 @@ def test_exchange_rate_chart_is_first_and_agrees_with_the_header(app):
     assert page.locator("main section[id^=market-]").first.get_attribute("aria-label") == "USD/INR"
     card_text = page.get_by_role("region", name="USD/INR", exact=True).inner_text()
     assert "₹90.00 per US dollar" in card_text and "(+0.50%)" in card_text and "London time" in card_text
-    page.get_by_role("button", name="1Y", exact=True).click()
+    page.get_by_label("Period for all charts").get_by_role("button", name="1Y", exact=True).click()
     page.get_by_role("region", name="USD/INR", exact=True).get_by_text("+12.5%").wait_for()
     assert "+12.50% 1Y" in page.locator("header").inner_text().replace("\n", " ")
     assert "USD/INR" not in page.get_by_label("Market prices").inner_text()
@@ -181,17 +182,17 @@ def test_market_charts_for_every_range(app):
     page = app.open(tab="Markets")
     sp = page.get_by_role("region", name="S&P 500", exact=True)
     m = next(m for m in app.data["markets"] if m["id"] == "sp500")
-    assert page.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
-    for label in ("1D", "1M", "6M", "1Y", "5Y", "Max"):
-        page.get_by_role("button", name=label, exact=True).click()
+    assert page.get_by_label("Period for all charts").get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
+    for label in PERIODS:
+        page.get_by_label("Period for all charts").get_by_role("button", name=label, exact=True).click()
         assert page.locator(".recharts-reference-line-line").count() == (8 if label == "1D" else 0)
         assert page.locator(".recharts-area-curve").count() == 8
-        change = float(re.search({"Max": r"Since \d{4}"}.get(label, label) + r"\s+([+-][\d.,]+)%", sp.inner_text())[1].replace(",", ""))
+        change = float(re.search({"MAX": r"Since \d{4}"}.get(label, label) + r"\s+([+-][\d.,]+)%", sp.inner_text())[1].replace(",", ""))
         if label == "1D":
             text = sp.inner_text()
-            assert change == 1.01 and "Previous close 5,940.00" in text and "New York time" in text and "10 AM" in text
+            assert change == 1.01 and "Prev. close 5,940.00" in text and "New York time" in text and "10 AM" in text
             assert "India time" in page.get_by_role("region", name="Sensex", exact=True).inner_text()
-        if label == "Max":
+        if label == "MAX":
             assert change == pytest.approx((m["values"][-1] / m["values"][0] - 1) * 100, abs=0.06)
         for chart in page.locator(".recharts-wrapper").all():
             for side in ("x", "y"):
@@ -207,7 +208,9 @@ def test_market_without_prices_within_the_day_says_so(app):
     (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
     page = app.open(tab="Markets")
     assert page.get_by_text("No prices within this day").count() == 2
-    page.get_by_role("button", name="1M", exact=True).click()
+    page.get_by_role("region", name="Gold", exact=True).get_by_role("button", name="1Y", exact=True).click()  # just this one
+    assert page.locator("main section button[aria-pressed=true]", has_text="1D").count() == 5
+    page.get_by_label("Period for all charts").get_by_role("button", name="1M", exact=True).click()
     assert page.locator(".recharts-area-curve").count() == 8
 
 
@@ -277,6 +280,69 @@ def test_filter_and_sort(app):
     first = page.locator("tbody tr").first.inner_text()
     page.locator("th", has_text="Value").click()
     assert "GOLD" in first and "INFY" in page.locator("tbody tr").first.inner_text()
+
+
+def test_company_page_has_a_chart_for_every_period(app):
+    page = app.open("/company/?id=US-AAPL")
+    chart = page.locator(".chart-panel")
+    chart.wait_for()
+    assert [b.inner_text() for b in chart.get_by_role("button").all()] == list(PERIODS)
+    assert chart.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"
+    text = page.locator("main").inner_text()
+    assert "$200.00" in text and "+1.01% (+$2.00)" in text and "Prev. close $198.00" in text and "New York time" in text
+    for label in PERIODS:
+        chart.get_by_role("button", name=label, exact=True).click()
+        assert chart.locator(".recharts-area-curve").count() == 1 and chart.locator(".recharts-reference-dot").count() == 1
+        assert (chart.locator(".recharts-bar-rectangle").count() > 0) == (label not in ("5Y", "MAX")), label  # volume
+        for side in ("x", "y"):
+            labels = chart.locator(f".recharts-{side}Axis-tick-labels text").all_text_contents()
+            assert labels and len(labels) == len(set(labels)), (label, labels)
+    assert not re.search("NaN|undefined|Infinity|Invalid", page.locator("main").inner_text())
+    assert page.evaluate(CONTRAST) == []
+    page.set_viewport_size({"width": 390, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
+    buttons = [b.bounding_box() for b in chart.get_by_role("button").all()]
+    assert len({b["y"] for b in buttons}) == 1 and buttons[-1]["x"] + buttons[-1]["width"] <= 390  # one row on a phone
+
+
+def test_company_pages_without_a_full_history(app):
+    page = app.open("/company/?id=FUND-PLAN_2050")
+    page.get_by_text("past prices are estimated from SPY").wait_for()
+    assert page.get_by_role("button", name="1D", exact=True).count() == 0  # one price a day
+    path = app.web / "data" / "companies" / "US-AAPL.json"
+    company = json.loads(path.read_text(encoding="utf-8"))
+    company["chart"] = None
+    path.write_text(json.dumps(company), encoding="utf-8")
+    page = app.open("/company/?id=US-AAPL")
+    page.get_by_text("No price history is available").wait_for()
+    assert "$200.00" in page.locator("main").inner_text()
+
+
+def test_axis_covers_the_whole_trading_day_while_the_market_is_open(app):
+    path = app.web / "data" / "companies" / "US-AAPL.json"
+    company = json.loads(path.read_text(encoding="utf-8"))
+    day = company["chart"]["intraday"]
+    end = day["times"][-1]
+    for k in ("times", "values", "volumes"):
+        day[k] = day[k][:13]  # an hour after opening
+    day["until"] = end
+    path.write_text(json.dumps(company), encoding="utf-8")
+    page = app.open("/company/?id=US-AAPL")
+    page.get_by_text("market was open at the last update").wait_for()
+    chart = page.locator(".chart-panel")
+    dot, box = chart.locator(".recharts-reference-dot").bounding_box(), chart.bounding_box()
+    assert dot["x"] < box["x"] + box["width"] * 0.35
+    assert {"3 PM", "4 PM"} & set(chart.locator(".recharts-xAxis-tick-labels text").all_text_contents())
+
+
+def test_home_chart_periods(app):
+    page = app.open(tab="Home")
+    chart = page.locator(".chart-panel")
+    assert [b.inner_text() for b in chart.get_by_role("button").all()] == ["6M", "YTD", "1Y", "MAX"]  # bought 500 days ago, one point a month
+    for label in ("6M", "YTD", "1Y"):
+        chart.get_by_role("button", name=label, exact=True).click()
+        assert chart.locator("path.recharts-line-curve").count() == 3
+        assert "$475,000" in page.locator("main").inner_text()
 
 
 def test_company_page_opens_from_the_table(app):

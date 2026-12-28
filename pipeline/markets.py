@@ -6,7 +6,7 @@ import pandas as pd
 import yfinance as yf
 
 from . import prices
-from .ranges import session
+from .ranges import price_chart
 
 log = logging.getLogger(__name__)
 
@@ -22,31 +22,16 @@ MARKETS = [
     ("wti", "WTI oil", "CL=F", "Commodities", "barrel"),
 ]
 GRAMS_PER_OUNCE = 31.1034768
+HOURS = {"US": "US", "India": "IN", "Commodities": "futures"}
 TIMEZONES = {"Currency": "Europe/London", "US": "America/New_York", "India": "Asia/Kolkata", "Commodities": "America/New_York"}
 
 
-def _intraday(bars: pd.DataFrame | None, timezone: str, q: dict, digits: int = 2) -> dict | None:
-    """The latest session in the exchange's own time, for the 1-day chart."""
-    s = session(bars, timezone, q)
-    if s is None:
-        return None
-    times = s.index.tz_convert(timezone).strftime("%H:%M")
-    # A step that ends at midnight still belongs to this day.
-    return {"times": [times[0], *("23:59" if t == "00:00" else t for t in times[1:])], "values": [round(v, digits) for v in s]}
-
-
-def _summary(s: pd.Series, q: dict, digits: int = 2) -> dict:
+def _summary(s: pd.Series, q: dict, bars: pd.DataFrame | None = None, group: str = "US", digits: int = 2) -> dict:
     """Numbers and chart points for one market, from its daily closes and its latest quote."""
     day = pd.Timestamp(q["as_of"])
     s = s[s.index < day].copy()
     s.loc[day] = q["price"]
     year = s[s.index >= day - pd.DateOffset(years=1)]
-    older = s[s.index < day - pd.DateOffset(years=1, days=7)]
-    recent = older.index >= day - pd.DateOffset(years=5, days=7)
-    weekly, monthly = older[recent], older[~recent]
-    weekly = weekly[~weekly.index.to_period("W").duplicated(keep="last")]
-    monthly = monthly[~monthly.index.to_period("M").duplicated(keep="last")]
-    points = pd.concat([monthly, weekly, s[s.index >= day - pd.DateOffset(years=1, days=7)]])
     return {
         "price": round(float(q["price"]), digits),
         "prev_close": round(float(q["prev_close"]), digits),
@@ -55,9 +40,7 @@ def _summary(s: pd.Series, q: dict, digits: int = 2) -> dict:
         "high_52w": round(float(year.max()), digits),
         "low_52w": round(float(year.min()), digits),
         "as_of": q["as_of"],
-        # Daily for the last year, weekly for five, monthly before that.
-        "dates": [d.strftime("%Y-%m-%d") for d in points.index],
-        "values": [round(float(v), digits) for v in points],
+        **price_chart(s, None, bars, TIMEZONES[group], HOURS.get(group, ""), q, digits),
     }
 
 
@@ -93,7 +76,7 @@ def build(held: dict[str, dict], usd_inr: float, previous: list[dict]) -> tuple[
             if not q or symbol not in series:
                 raise ValueError("no price")
             digits = 4 if group == "Currency" else 2
-            m = {"id": mid, "name": name, "group": group, "unit": unit, **_summary(series[symbol], q, digits), "intraday": _intraday(bars.get(traded[symbol]), TIMEZONES[group], q, digits)}
+            m = {"id": mid, "name": name, "group": group, "unit": unit, **_summary(series[symbol], q, bars.get(traded[symbol]), group, digits)}
         except Exception as e:  # noqa: BLE001
             log.warning("markets: %s: %s", name, e)
             stale.append(name)

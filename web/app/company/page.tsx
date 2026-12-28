@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { RangeBar, Sparkline } from "@/components/Charts";
+import { RangeBar } from "@/components/Charts";
+import { StockChart } from "@/components/StockChart";
 import { loadCompany, loadPortfolio, type Company, type Doc } from "@/lib/data";
 import { ago, money, pct, qty, safeUrl, signedMoney, tone } from "@/lib/format";
 
@@ -71,15 +72,7 @@ function CompanyView() {
       <div className="grid two">
         <div>
           <div className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-              <div>
-                <div className="price-big">{money(c.price, c.currency)}</div>
-                <div className={tone(c.day_change_pct)}>
-                  {c.price != null && c.prev_close != null ? money(c.price - c.prev_close, c.currency) : "—"} ({pct(c.day_change_pct)}) today
-                </div>
-              </div>
-              <Sparkline data={q?.spark ?? []} width={320} height={80} />
-            </div>
+            <StockChart key={c.id} c={c} />
             {q?.low_52w != null && (
               <div style={{ marginTop: 12 }}>
                 <div className="small muted" style={{ display: "flex", justifyContent: "space-between" }}>

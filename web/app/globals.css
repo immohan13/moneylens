@@ -96,6 +96,14 @@ h3 { font-size: 14px; margin: 0 0 6px; font-weight: 600; }
 .tab:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); }
 .tab.active { color: #fff; background: var(--brand); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 35%, transparent); }
 
+/* Charts, with their period buttons underneath */
+.chart-panel { background: color-mix(in srgb, var(--chip) 30%, var(--card)); border-radius: 14px; overflow: hidden; }
+.chart-panel .range-row { border-top: 3px solid var(--card); padding: 8px 10px; }
+.range-row { display: flex; gap: 2px; }
+.range-btn { flex: 0 1 68px; min-width: 0; background: none; border: 0; border-radius: 8px; padding: 6px 4px; cursor: pointer; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; transition: background 0.15s; }
+.range-btn:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.range-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); font-weight: 600; }
+
 .search { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; min-width: 220px; }
 
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

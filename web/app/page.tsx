@@ -10,10 +10,10 @@ import { Hero, StatRow } from "@/components/Hero";
 import { MARKETS_TAB, MarketStrip, MarketsView } from "@/components/Markets";
 import { Welcome } from "@/components/Welcome";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { available, BalanceChart, type BalancePoint, type Point, ValueChart } from "@/components/ValueChart";
+import { BalanceChart, type BalancePoint, ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
 import { type Deposit, loadPortfolio, type Portfolio, type Row } from "@/lib/data";
-import { monthsOf, type RangeLabel, since } from "@/lib/ranges";
+import { available, type Charts, type Point, type RangeLabel, since } from "@/lib/ranges";
 import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
 
 type SortKey = "symbol" | "day_change_usd" | "day_change_pct" | "gain_usd" | "gain_pct" | "value_usd" | "weight_pct" | "latest_doc" | "xirr_pct" | "change_1y_pct";
@@ -155,12 +155,14 @@ export default function Home() {
   const dayUsd = inTab.reduce((a, h) => a + (h.day_change_usd ?? 0), 0);
   const withCds = (points: Point[]) =>
     tab === "All" ? points.map((p, i) => ({ ...p, value: p.value + (i === points.length - 1 || p.date.includes("T") ? cdTotal : deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0)) })) : points;
-  const year = data.value_history?.[tab] ?? [];
-  const values: Partial<Record<RangeLabel, Point[]>> = Object.fromEntries(
-    Object.entries({ ...data.chart_ranges?.value[tab], "1Y": year, "6M": since(year, monthsOf("6M")) }).map(([k, points]) => [k, withCds(points)]),
+  const byRange = data.chart_ranges?.value[tab];
+  const year = byRange?.["1Y"] ?? data.value_history?.[tab] ?? [];
+  const values: Charts = Object.fromEntries(
+    Object.entries({ ...byRange, "1Y": year, "6M": since(year, "6M"), YTD: since(year, "YTD") }).map(([k, points]) => [k, withCds(points)]),
   );
-  const paidYear = data.balance_history?.[tab];
-  const balance: Partial<Record<RangeLabel, BalancePoint[]>> | null = paidYear ? { ...data.chart_ranges?.balance[tab], "1Y": paidYear, "6M": since(paidYear, monthsOf("6M")) } : null;
+  const paid = data.chart_ranges?.balance[tab];
+  const paidYear = paid?.["1Y"] ?? data.balance_history?.[tab];
+  const balance: Charts<BalancePoint> | null = paidYear ? { ...paid, "1Y": paidYear, "6M": since(paidYear, "6M"), YTD: since(paidYear, "YTD") } : null;
   const ranges = available(balance ? { ...balance, "1D": values["1D"] } : values);
   const picker = { range: ranges.includes(range) ? range : ranges.includes("1Y") ? "1Y" : ranges[0], ranges, onRange: setRange } as const;
 
@@ -235,7 +237,8 @@ export default function Home() {
             title={tab === "All" ? "Portfolio value" : `${tab} value`}
             proxy={proxy}
             day={{ usd: dayUsd, pct: worth - dayUsd ? (dayUsd / (worth - dayUsd)) * 100 : null }}
-            covered={data.chart_ranges?.coverage[tab]?.[picker.range as "Max"]}
+            covered={data.chart_ranges?.coverage[tab]?.[picker.range as "MAX"]}
+            until={data.chart_ranges?.until?.[tab]}
             {...picker}
           />
         ))}

@@ -82,7 +82,7 @@ def test_dividends_are_reported_but_never_added_to_value_or_gain(world, rows):
 
 def test_every_chart_period_ends_at_todays_value(world, rows):
     ranges = world.data["chart_ranges"]
-    assert set(ranges["value"]["All"]) == {"1D", "1M", "5Y", "Max"} and set(ranges["balance"]["Retirement"]) == {"1M", "5Y", "Max"}
+    assert set(ranges["value"]["All"]) == {"1D", "5D", "1M", "1Y", "5Y", "MAX"} and set(ranges["balance"]["Retirement"]) == {"5D", "1M", "1Y", "5Y", "MAX"}
     for tab, by_range in ranges["value"].items():
         mine = [h for (p, _), h in rows.items() if tab in ("All", p)]
         now, day = sum(h["value_usd"] for h in mine), sum(h["day_change_usd"] for h in mine)
@@ -102,7 +102,7 @@ def test_long_charts_say_how_much_of_the_value_they_cover(world, rows):
     infy = rows["India", "INFY"]["value_usd"]  # has no past prices
     total = sum(h["value_usd"] for (p, _), h in rows.items() if p == "India")
     assert world.data["chart_ranges"]["coverage"]["India"]["5Y"] == round((1 - infy / total) * 100)
-    balance = world.data["chart_ranges"]["balance"]["Retirement"]["Max"]
+    balance = world.data["chart_ranges"]["balance"]["Retirement"]["MAX"]
     assert balance[0]["paid"] == 4000 and balance[-1]["paid"] == 4450  # from the first contribution
 
 
@@ -111,10 +111,11 @@ def test_markets(world, rows):
     assert list(m) == ["usdinr", "sp500", "nasdaq", "nifty", "sensex", "gold", "brent", "wti"]
     assert {k: round(v["day_pct"], 2) for k, v in m.items()} == {"usdinr": 0.5, "sp500": 1.01, "nasdaq": -0.99, "nifty": 1.01, "sensex": -0.99, "gold": 1.01, "brent": -1.14, "wti": 2.5}
     assert len({v["as_of"] for v in m.values()}) == 1  # India's last session is missing from the daily list
+    day = m["sp500"]["as_of"]
     for v in m.values():
         assert v["intraday"]["values"][0] == pytest.approx(v["prev_close"]) and v["intraday"]["values"][-1] == v["price"], v["name"]
-    assert (m["sp500"]["intraday"]["times"][0], m["sp500"]["intraday"]["times"][-1]) == ("09:30", "16:00")
-    assert (m["nifty"]["intraday"]["times"][0], m["nifty"]["intraday"]["times"][-1]) == ("09:15", "15:30")
+    assert (m["sp500"]["intraday"]["times"][0], m["sp500"]["intraday"]["times"][-1]) == (f"{day}T09:30", f"{day}T16:00")
+    assert (m["nifty"]["intraday"]["times"][0], m["nifty"]["intraday"]["times"][-1]) == (f"{day}T09:15", f"{day}T15:30")
     assert m["usdinr"]["price"] == world.data["usd_inr"]
     assert m["gold"]["price"] == rows["Gold", "GOLD"]["price"] and m["gold"]["inr_10g"] == round(3000 / 31.1034768 * 10 * FX)
     assert sum(p["value"] for p in world.data["value_history"]["All"][-1:]) == pytest.approx(sum(h["value_usd"] for h in rows.values()), abs=0.01)

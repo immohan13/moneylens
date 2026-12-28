@@ -208,10 +208,11 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
         if m["id"] == "usdinr" and not any("Markets:" in w and "USD/INR" in w for w in data.get("warnings") or []):
             r.near(m["price"], fx, "USD/INR on the Markets tab vs the header", 0.0001)
             r.near(m["day_pct"], (data.get("usd_inr_change") or {}).get("day_pct"), "USD/INR day change on the Markets tab vs the header", 0.005)
-        if m.get("intraday"):
-            times, within = m["intraday"]["times"], m["intraday"]["values"]
-            r.near(within[-1], m["price"], f"{m['name']} 1-day chart end")
-            r.ok(times == sorted(set(times)) and len(times) == len(within), f"{m['name']}: 1-day chart times are out of order")
+        for name in ("intraday", "five"):
+            if m.get(name):
+                times, within = m[name]["times"], m[name]["values"]
+                r.near(within[-1], m["price"], f"{m['name']} {name} chart end")
+                r.ok(times == sorted(set(times)) and len(times) == len(within), f"{m['name']}: {name} chart times are out of order")
         r.ok(m["dates"] == sorted(set(m["dates"])) and m["dates"][-1] == m["as_of"], f"{m['name']}: chart dates are out of order")
         year_ago = date.fromisoformat(m["as_of"]) - timedelta(days=364)
         year = [v for d, v in zip(m["dates"], m["values"]) if date.fromisoformat(d) >= year_ago]
@@ -270,6 +271,12 @@ def main() -> int:
     personal = yaml.safe_load(PERSONAL_FILE.read_text(encoding="utf-8")) if PERSONAL_FILE.exists() else None
     asof = date.fromisoformat(data["networth"]["as_of"]) if data.get("networth") else date.today()
     r = check(data, _rows(HOLDINGS_FILE), _rows(TRANSACTIONS_FILE), personal, asof)
+    for path in sorted((OUT / "companies").glob("*.json")):
+        c = json.loads(path.read_text(encoding="utf-8"))
+        for name in ("values", "intraday", "five"):
+            part = (c.get("chart") or {}).get(name)
+            if part:
+                r.near((part if name == "values" else part["values"])[-1], c["price"], f"{c['symbol']} {name} chart end")
     for p in r.problems:
         print("  ! " + p)
     print(f"Verified {r.checks} numbers: " + ("all correct." if not r.problems else f"{len(r.problems)} need a look."))

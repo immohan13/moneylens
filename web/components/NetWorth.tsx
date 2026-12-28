@@ -81,7 +81,7 @@ export function HomeView({ nw }: { nw: NetWorth }) {
           points={h.history}
           fromZero
           series={[
-            { key: "value", label: "House value", color: "var(--accent)", note: `(${pct((h.change_since_purchase / h.purchase_price) * 100, 1)})` },
+            { key: "value", label: "House value", color: "var(--accent)", note: `(${pct((h.change_since_purchase / h.purchase_price) * 100, 1)} since purchase)` },
             { key: "equity_paid", label: "Equity you've paid in", color: "var(--up)", note: "(down payment + principal)" },
             { key: "interest", label: "Interest paid", color: "var(--down)" },
           ]}

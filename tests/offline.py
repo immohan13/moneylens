@@ -82,11 +82,11 @@ def write_home(home: Path) -> None:
 
 
 def _within_day(symbols):
-    """5-minute prices of the last session, in UTC, going from the previous close to the last price."""
+    """5-minute prices of the last five sessions: flat at the previous close, then going to the last price on the last day."""
     import numpy as np
     import pandas as pd
 
-    day = (pd.Timestamp(TODAY) - pd.offsets.BDay(1)).strftime("%Y-%m-%d")
+    days = [(pd.Timestamp(TODAY) - pd.offsets.BDay(n)).strftime("%Y-%m-%d") for n in (5, 4, 3, 2, 1)]
     table = {}
     for s in symbols:
         opens, closes, zone = ("09:15", "15:25", "Asia/Kolkata") if s in ("^NSEI", "^BSESN") or s.endswith(".NS") else ("09:30", "15:55", "America/New_York")
@@ -94,9 +94,11 @@ def _within_day(symbols):
         prev = prev or last
         if s == "BZ=F":
             prev, last = prev - 10, last - 10  # as happens for real: already the next contract
-        times = pd.date_range(f"{day} {opens}", f"{day} {closes}", freq="5min", tz=zone).tz_convert("UTC")
-        path = np.linspace(prev, last, len(times) + 1)
+        sessions = [pd.date_range(f"{day} {opens}", f"{day} {closes}", freq="5min", tz=zone).tz_convert("UTC") for day in days]
+        times = sessions[0].append(sessions[1:])
+        path = np.append(np.full(len(times) - len(sessions[-1]), float(prev)), np.linspace(prev, last, len(sessions[-1]) + 1))
         table["Open", s], table["Close", s] = pd.Series(path[:-1], index=times), pd.Series(path[1:], index=times)
+        table["Volume", s] = pd.Series(1000, index=times)
     return pd.DataFrame(table).tz_convert("Asia/Kolkata")  # Yahoo's come in the time zone of whichever symbol is first
 
 
@@ -119,6 +121,7 @@ def _download(symbols, period="1y", actions=False, interval="1d", **_):
         prices = np.full(len(days), np.nan) if first is None else np.concatenate([np.full(flat, float(first)), np.linspace(first, prev, len(days) - 1 - flat), [last]])
         prices[-1] = last
         table["Close", s] = table["Adj Close", s] = prices
+        table["Volume", s] = np.full(len(days), 50000)
         if actions:
             paid = {np.datetime64(pd.offsets.BDay().rollback(pd.Timestamp(d)), "ns"): v for d, v in DIVIDENDS.get(s, {}).items()}
             table["Dividends", s] = [paid.get(np.datetime64(d, "ns"), 0.0) for d in days]

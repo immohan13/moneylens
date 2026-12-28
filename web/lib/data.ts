@@ -141,7 +141,20 @@ export type Dividends = {
   xirr_pct: number | null;
 };
 
-export type Market = {
+type WithinDays = { times: string[]; values: number[]; volumes?: number[]; until?: string } | null;
+
+export type PriceHistory = {
+  /** Closing prices: daily for the last year, weekly for five, monthly before that. */
+  dates: string[];
+  values: number[];
+  volumes?: number[];
+  /** The latest trading day in 5-minute steps, and the last five in 15-minute steps, in the exchange's own time.
+   * `until` is when the day ends, if it was still going on. */
+  intraday?: WithinDays;
+  five?: WithinDays;
+};
+
+export type Market = PriceHistory & {
   id: string;
   name: string;
   group: "Currency" | "US" | "India" | "Commodities";
@@ -153,11 +166,6 @@ export type Market = {
   high_52w: number;
   low_52w: number;
   as_of: string;
-  /** Closing prices: daily for the last year, weekly before that. */
-  dates: string[];
-  values: number[];
-  /** The `as_of` session in 5-minute steps, in the exchange's own time ("09:30"). */
-  intraday?: { times: string[]; values: number[] } | null;
   inr_10g?: number;
 };
 
@@ -177,12 +185,14 @@ export type Portfolio = {
   dividends?: Record<string, Dividends>;
   value_history?: Record<string, { date: string; value: number }[]>;
   balance_history?: Record<string, { date: string; value: number; paid: number }[]>;
-  /** Other chart periods by tab; the two above cover a year. 1D has UTC times ("2026-06-12T14:35Z"), the rest dates. */
+  /** Daily and longer periods by tab (the two above are weekly). 1D and 5D have UTC times ("2026-06-12T14:35Z"). */
   chart_ranges?: {
-    value: Record<string, Partial<Record<"1D" | "1M" | "5Y" | "Max", { date: string; value: number }[]>>>;
-    balance: Record<string, Partial<Record<"1M" | "5Y" | "Max", { date: string; value: number; paid: number }[]>>>;
+    value: Record<string, Partial<Record<"1D" | "5D" | "1M" | "1Y" | "5Y" | "MAX", { date: string; value: number }[]>>>;
+    balance: Record<string, Partial<Record<"5D" | "1M" | "1Y" | "5Y" | "MAX", { date: string; value: number; paid: number }[]>>>;
     /** Percent of today's value that already had a price when the period starts. */
-    coverage: Record<string, Partial<Record<"1M" | "5Y" | "Max", number>>>;
+    coverage: Record<string, Partial<Record<"1M" | "1Y" | "5Y" | "MAX", number>>>;
+    /** When the trading day of the 1D chart ends, if it was still going on. */
+    until?: Record<string, string>;
   };
 };
 
@@ -199,6 +209,9 @@ export type Position = Pick<
 export type Company = Omit<Row, "key" | "portfolio" | "last_trade" | "cost_source" | "realized_usd" | "spark" | "insight" | "latest_doc" | "news_count" | "new_docs" | "new_insider" | "sec_return"> & {
   positions: Position[];
   quote: { price: number; prev_close: number; high_52w?: number; low_52w?: number; change_1m_pct?: number; change_ytd_pct?: number; spark: number[]; as_of?: string } | null;
+  chart?: PriceHistory | null;
+  /** The public fund past prices are estimated from, if this one has no public price. */
+  chart_proxy?: string | null;
   lots: { date: string; type: string; shares: number; price: number; portfolio: string }[];
   generated_at: string;
   documents: Doc[];

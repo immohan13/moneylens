@@ -44,13 +44,13 @@ def test_markets_keep_their_last_known_prices_when_the_source_is_down(monkeypatc
 
 def test_one_day_chart_covers_only_the_latest_session_and_ends_at_the_price_shown():
     index = pd.to_datetime(["2026-06-11 19:55", "2026-06-12 13:30", "2026-06-12 13:35", "2026-06-12 13:40"], utc=True)
-    bars = pd.DataFrame({"Open": [90.0, 100.0, 101.0, 102.0], "Close": [91.0, 101.0, 102.0, 102.9]}, index=index)
-    q = {"price": 103.0, "as_of": "2026-06-12"}
-    assert markets._intraday(bars, "America/New_York", q) == {"times": ["09:30", "09:35", "09:40", "09:45"], "values": [100.0, 101.0, 102.0, 103.0]}
-    assert markets._intraday(bars, "America/New_York", {**q, "price": 110.0}) is None  # another contract's prices
-    assert markets._intraday(bars, "America/New_York", {**q, "as_of": "2026-06-15"}) is None  # nothing for that day
-    late = bars.set_axis(pd.to_datetime(["2026-06-11 19:55", "2026-06-12 04:00", "2026-06-13 03:50", "2026-06-13 03:55"], utc=True))
-    assert markets._intraday(late, "America/New_York", q)["times"] == ["00:00", "00:05", "23:55", "23:59"]
+    bars = pd.DataFrame({"Open": [90.0, 100.0, 101.0, 102.0], "Close": [91.0, 101.0, 102.0, 102.9], "Volume": 0}, index=index)
+    s = pd.Series(100.0, index=pd.bdate_range("2026-01-01", "2026-06-11"))
+    q = {"price": 103.0, "prev_close": 100.0, "as_of": "2026-06-12"}
+    m = markets._summary(s, q, bars, "US")
+    assert m["intraday"] == {"times": [f"2026-06-12T09:{t}" for t in ("30", "35", "40", "45")], "values": [100.0, 101.0, 102.0, 103.0]}
+    assert markets._summary(s, {**q, "price": 110.0}, bars, "US")["intraday"] is None  # another contract's prices
+    assert markets._summary(s, {**q, "as_of": "2026-06-15"}, bars, "US")["intraday"] is None  # nothing for that day
 
 
 def test_a_wrong_exchange_rate_is_dropped_but_a_real_slide_stays():

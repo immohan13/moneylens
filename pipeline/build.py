@@ -262,6 +262,10 @@ def main(argv: list[str] | None = None) -> int:
         waiting.sort(key=lambda w: w[:2])
         written = write_insights(writer, taste, [(c, r) for _, _, c, r in waiting], args.ai_new, today.isoformat())
 
+    current_usd = {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}
+    chart_ranges, price_charts, chart_warnings = ranges.build(holdings, quotes, current_usd)
+    warnings += chart_warnings
+
     rows, security_rows = [], []
     for sid, hs in securities.items():
         h0, q = hs[0], quotes.get(sid)
@@ -291,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         first_buys = [h.first_buy for h in hs if h.first_buy]
         detail = security | combined[sid] | {
-            "first_buy": min(first_buys) if first_buys else None, "positions": positions, "quote": q,
+            "first_buy": min(first_buys) if first_buys else None, "positions": positions, "quote": q, "chart": price_charts.get(sid), "chart_proxy": h0.proxy if h0.proxy and not h0.yf_symbol else None,
             "lots": sorted(({**lot, "portfolio": h.portfolio} for h in hs for lot in h.lots), key=lambda lot: lot["date"]),
             "generated_at": now, "documents": r["docs"], "filings": r["filings"], "news": r["news"],
             "insight": r["insight"], "notes": r["notes"], "errors": r["errors"],
@@ -326,10 +330,6 @@ def main(argv: list[str] | None = None) -> int:
     for m in market_rows:
         if m["id"] == "usdinr" and m["price"] == round(usd_inr, 4):
             fx_change["year_pct"] = markets.year_change(m)  # so the header and the chart agree
-
-    current_usd = {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}
-    chart_ranges, chart_warnings = ranges.build(holdings, quotes, current_usd)
-    warnings += chart_warnings
 
     digest = portfolio_digest(llm, taste, security_rows)
     portfolio = {

@@ -186,11 +186,11 @@ def join_demergers(close: pd.DataFrame, holdings: list[Holding]) -> pd.DataFrame
 
 
 def intraday(symbols: list[str]) -> dict[str, pd.DataFrame]:
-    """5-minute opens and closes of the last few sessions, by symbol, in UTC."""
+    """5-minute opens, closes and volumes of the last few sessions, by symbol, in UTC."""
     try:
         df = yf.download(symbols, period="5d", interval="5m", auto_adjust=False, progress=False, threads=True)
         df.index = df.index.tz_convert("UTC")  # it comes in the first symbol's own time zone
-        return {s: pd.DataFrame({"Open": df["Open"][s], "Close": df["Close"][s]}) for s in symbols if s in df["Close"]}
+        return {s: pd.DataFrame({k: df[k][s] for k in ("Open", "Close", "Volume")}).dropna(subset=["Open", "Close"]) for s in symbols if s in df["Close"]}
     except Exception as e:  # noqa: BLE001
         log.warning("no prices within the day: %s", e)
         return {}
