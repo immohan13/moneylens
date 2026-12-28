@@ -64,7 +64,9 @@ export function BalanceChart({ points, title, proxy, sold = false, ...picker }: 
   const added = last.paid - first.paid;
   const growth = last.value - first.value - added;
   const { ticks, format } = dateAxis(points.map((p) => p.date), picker.range);
-  const { tick, tickWidth } = amounts(points.flatMap((p) => [p.value, p.paid]));
+  // Over a few days the cost line would squash the balance's own ups and downs into a flat line.
+  const costLine = picker.range !== "5D";
+  const { tick, tickWidth } = amounts(points.flatMap((p) => (costLine ? [p.value, p.paid] : [p.value])));
   const cost = sold ? "Cost" : "Paid in";
   const signed = (v: number) => `${v < 0 ? "-" : "+"}${moneyBig(Math.abs(v))}`;
   return (
@@ -83,7 +85,7 @@ export function BalanceChart({ points, title, proxy, sold = false, ...picker }: 
               <span className="inline-block h-0.5 w-4" style={{ background: "var(--accent)" }} /> Balance {moneyBig(last.value)}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: "var(--muted)" }} /> {cost} {moneyBig(last.paid)}
+              {costLine && <span className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: "var(--muted)" }} />} {cost} {moneyBig(last.paid)}
             </span>
           </div>
         </div>
@@ -116,7 +118,7 @@ export function BalanceChart({ points, title, proxy, sold = false, ...picker }: 
             <YAxis tickFormatter={tick} width={tickWidth} domain={["auto", "auto"]} {...AXIS} />
             <Tooltip contentStyle={TOOLTIP} labelFormatter={(d) => showPoint(String(d))} formatter={(v, name) => [money(Number(v)), name]} />
             <Area type="linear" dataKey="value" name="Balance" stroke="var(--accent)" strokeWidth={2} fill="url(#balanceFill)" isAnimationActive={false} />
-            <Line type="stepAfter" dataKey="paid" name={cost} stroke="var(--muted)" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+            {costLine && <Line type="stepAfter" dataKey="paid" name={cost} stroke="var(--muted)" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />}
             <ReferenceDot x={last.date} y={last.value} r={5} fill="var(--accent)" stroke="var(--card)" strokeWidth={2} ifOverflow="visible" />
           </ComposedChart>
         </ResponsiveContainer>

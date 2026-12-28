@@ -43,7 +43,7 @@ def value_history(holdings: list[Holding], quotes: dict[str, dict], fx: dict[str
     return {k: [{"date": d, "value": round(v, 2)} for d, v in zip(weeks, vals)] for k, vals in out.items()}
 
 
-def _held_on(h: Holding, day: str) -> tuple[float, float]:
+def held_on(h: Holding, day: str) -> tuple[float, float]:
     """Units held at the end of a day and what they cost, by average cost."""
     units = cost = 0.0
     for lot in sorted((l for l in h.lots if l["date"] <= day), key=lambda l: l["date"]):
@@ -76,7 +76,7 @@ def balance_history(holdings: list[Holding], quotes: dict[str, dict]) -> dict[st
             value = paid = 0.0
             latest.update({h.id: hist[d] for h, hist in zip(hs, hists) if d in hist})
             for h in hs:
-                units, cost = _held_on(h, d)
+                units, cost = held_on(h, d)
                 if not units:
                     continue  # not bought yet, so a stock that listed later needs no price here
                 if h.id not in latest:

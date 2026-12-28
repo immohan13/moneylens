@@ -12,7 +12,7 @@ import pandas as pd
 import yfinance as yf
 
 from . import prices
-from .history import balance_history
+from .history import balance_history, held_on
 from .holdings import Holding
 
 log = logging.getLogger(__name__)
@@ -222,8 +222,10 @@ def price_chart(s: pd.Series, volume: pd.Series | None, bars: pd.DataFrame | Non
     return out
 
 
-def five_days(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, pd.DataFrame], daily: dict[str, pd.Series], close: pd.DataFrame, current_usd: dict[str, float]) -> dict[str, list[dict]]:
-    """Value over the last five trading days, per tab. Tabs with nothing traded through the day get daily points."""
+def five_days(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, pd.DataFrame], daily: dict[str, pd.Series], close: pd.DataFrame, current_usd: dict[str, float], dated: set[str] = frozenset(), closed: list[Holding] = ()) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
+    """Value over the last five trading days, per tab, for tabs with something that traded through the day.
+
+    First of today's shares; then, for the `dated` tabs, of the shares really held on each day, with what those had cost."""
     recent = {}
     for h in holdings:
         q = quotes.get(h.id)
@@ -231,7 +233,7 @@ def five_days(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, 
             f = several_days(bars.get(q.get("contract") or h.yf_symbol), TIMEZONES[h.hours], q)
             if f is not None:
                 recent[h.id] = f["Close"]
-    out = {}
+    out, really = {}, {}
     for tab in ["All", *dict.fromkeys(h.portfolio for h in holdings)]:
         mine = [h for h in holdings if tab in ("All", h.portfolio) and current_usd.get(h.key)]
         traded = [h for h in mine if h.id in recent]
@@ -246,11 +248,12 @@ def five_days(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, 
         times = times.insert(0, start - pd.Timedelta(minutes=15))
         days = pd.DatetimeIndex(times.tz_convert("UTC").date)
         fx = _rates(close, days.unique().sort_values()).reindex(days).to_numpy()
-        total = pd.Series(0.0, index=times)
+        total, held, paid = (pd.Series(0.0, index=times) for _ in range(3))
         for h in mine:
             now, s = current_usd[h.key], daily.get(h.id)
             if s is None and h.id not in recent:
                 total += now
+                held += now
                 continue
             zone = TIMEZONES[h.hours]
             before = s[s.index < pd.Timestamp(first_day)] if s is not None else []
@@ -262,9 +265,20 @@ def five_days(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, 
                 p.index = pd.DatetimeIndex([pd.Timestamp(f"{d.date()} {CLOSES.get(h.hours, '16:00')}", tz=zone) for d in p.index]).tz_convert("UTC")
             series = p[p.index >= times[0]].reindex(times.union(p.index[p.index >= times[0]])).ffill().reindex(times).fillna(base)
             total += series.to_numpy() * h.quantity / (fx if h.currency == "INR" else 1.0)
-        total.iloc[-1] = sum(current_usd[h.key] for h in mine)
+            if tab in dated:
+                on = times.tz_convert(zone).strftime("%Y-%m-%d")
+                owned = {d: held_on(h, d) for d in set(on)}
+                owned["before"] = held_on(h, (pd.Timestamp(first_day) - pd.Timedelta(days=1)).strftime("%Y-%m-%d"))
+                units = [owned["before" if i == 0 else d] for i, d in enumerate(on)]
+                held += series.to_numpy() * [u for u, _ in units]
+                paid += [c for _, c in units]
+        total.iloc[-1] = held.iloc[-1] = sum(current_usd[h.key] for h in mine)
         out[tab] = [{"date": t.strftime("%Y-%m-%dT%H:%MZ"), "value": round(float(v), 2)} for t, v in total.items()]
-    return out
+        # Something sizeable sold within these days has no prices through the day here; the daily points include it.
+        sold = sum(held_on(h, first_day)[1] for h in closed if h.portfolio == tab)
+        if tab in dated and sold < 0.001 * total.iloc[-1]:
+            really[tab] = [{**p, "value": round(float(v), 2), "paid": round(float(c), 2)} for p, v, c in zip(out[tab], held, paid)]
+    return out, really
 
 
 def one_day(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, pd.DataFrame], current_usd: dict[str, float]) -> dict[str, list[dict]]:
@@ -324,8 +338,10 @@ def build(holdings: list[Holding], quotes: dict[str, dict], current_usd: dict[st
     for tab, points in one_day(holdings, quotes, bars, current_usd).items():
         out["value"].setdefault(tab, {})["1D"] = points
     if daily:
-        for tab, points in five_days(holdings, quotes, bars, daily, close, current_usd).items():
-            out["value"].setdefault(tab, {})["5D"] = points
+        value, balance = five_days(holdings, quotes, bars, daily, close, current_usd, set(out["balance"]), closed)
+        for name, tabs in (("value", value), ("balance", balance)):
+            for tab, points in tabs.items():
+                out[name].setdefault(tab, {})["5D"] = points
     for h in priced:
         q = quotes.get(h.id)
         if h.id in daily and h.id not in companies:

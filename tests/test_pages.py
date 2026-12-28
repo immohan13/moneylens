@@ -139,6 +139,8 @@ def test_retirement_chart_shows_growth_and_money_paid_in(app):
     assert "Retirement balance" in text and "Paid in $4,450" in text and "estimated from SPY" in text
     assert _height(page.locator(".recharts-area-curve")) > 40  # used to be a flat line
     assert _height(page.locator(".recharts-line-curve")) > 10
+    page.get_by_role("button", name="5D", exact=True).click()
+    assert page.locator(".recharts-line-curve").count() == 0 and "Paid in $4,450" in page.locator("main").inner_text()  # it would flatten the balance
 
 
 def test_balance_with_sold_stocks_does_not_call_reinvested_money_added(app):

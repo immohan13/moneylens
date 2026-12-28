@@ -102,6 +102,21 @@ def test_five_day_value_starts_at_the_close_before_and_ends_at_todays_value():
     a, b = Holding("P", "AAA", "US", "A", 2, None, None), Holding("P", "BBB", "US", "B", 1, None, None)
     quotes = {a.id: {"price": 109.0, "as_of": "2026-06-12"}, b.id: {"price": 50.0, "as_of": "2026-06-12"}}
     daily = {a.id: pd.Series([95.0, 103.0, 106.0, 109.0], index=pd.to_datetime(["2026-06-09", "2026-06-10", "2026-06-11", "2026-06-12"])), b.id: pd.Series([40.0, 50.0], index=pd.to_datetime(["2026-06-09", "2026-06-12"]))}
-    points = ranges.five_days([a, b], quotes, {"AAA": _bars("2026-06-10", "2026-06-11", "2026-06-12")}, daily, pd.DataFrame(), {a.key: 218.0, b.key: 50.0})["P"]
-    assert points[0] == {"date": "2026-06-10T13:30Z", "value": 2 * 95.0 + 40.0}
+    bars = {"AAA": _bars("2026-06-10", "2026-06-11", "2026-06-12")}
+    value, balance = ranges.five_days([a, b], quotes, bars, daily, pd.DataFrame(), {a.key: 218.0, b.key: 50.0})
+    points = value["P"]
+    assert points[0] == {"date": "2026-06-10T13:30Z", "value": 2 * 95.0 + 40.0} and balance == {}
     assert points[-1]["value"] == 268.0 and points[-2]["value"] == 2 * 108.0 + 40.0
+
+
+def test_five_day_balance_counts_shares_from_the_day_they_were_bought():
+    lots = [{"date": "2026-01-05", "type": "BUY", "shares": 1, "price": 50.0}, {"date": "2026-06-12", "type": "BUY", "shares": 1, "price": 107.0}]
+    a = Holding("P", "AAA", "US", "A", 2, None, None, lots=lots, lots_complete=True)
+    daily = {a.id: pd.Series([95.0, 103.0, 106.0, 109.0], index=pd.to_datetime(["2026-06-09", "2026-06-10", "2026-06-11", "2026-06-12"]))}
+    args = ([a], {a.id: {"price": 109.0, "as_of": "2026-06-12"}}, {"AAA": _bars("2026-06-10", "2026-06-11", "2026-06-12")}, daily, pd.DataFrame(), {a.key: 218.0}, {"P"})
+    points = ranges.five_days(*args)[1]["P"]
+    assert len(points) == 7  # several a day, not one
+    assert (points[0]["value"], points[0]["paid"]) == (95.0, 50.0) and points[4]["paid"] == 50.0
+    assert [(p["value"], p["paid"]) for p in points[5:]] == [(2 * 108.0, 157.0), (218.0, 157.0)]
+    sold = Holding("P", "GONE", "US", "G", 0, None, None, lots=[{"date": "2026-01-05", "type": "BUY", "shares": 9, "price": 50.0}, {"date": "2026-06-11", "type": "SELL", "shares": 9, "price": 60.0}], lots_complete=True)
+    assert ranges.five_days(*args, [sold])[1] == {}  # the daily points include it
