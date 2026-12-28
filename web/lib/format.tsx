@@ -83,5 +83,14 @@ export const ago = (iso: string | null | undefined) => {
   return d < 60 ? `${d}d ago` : new Date(iso).toLocaleDateString();
 };
 
+/** When something was updated: "1:05 PM" today, otherwise with its day. */
+export const updatedAt = (iso: string) => {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  if (daysAgo === 0) return time;
+  return `${daysAgo === 1 ? "yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
+};
+
 /** The first date of each new month, so a chart's axis names every month once. The month the data starts in is left out. */
 export const monthStarts = (dates: string[]) => dates.filter((d, i) => i > 0 && d.slice(0, 7) !== dates[i - 1].slice(0, 7));

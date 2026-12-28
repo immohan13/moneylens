@@ -7,7 +7,7 @@ import { RangeBar } from "@/components/Charts";
 import { StockChart } from "@/components/StockChart";
 import { loadCompany, loadPortfolio, type Company, type Doc } from "@/lib/data";
 import { useFreshPrices } from "@/lib/freshPrices";
-import { ago, money, pct, qty, safeUrl, signedMoney, tone } from "@/lib/format";
+import { ago, money, pct, qty, safeUrl, signedMoney, tone, updatedAt } from "@/lib/format";
 
 const SOURCE_LABEL: Record<string, string> = {
   transcript: "Earnings call",
@@ -70,7 +70,7 @@ function CompanyView() {
           <h1>
             {c.name} <span className="muted">· {c.symbol} · {c.exchange}</span>
           </h1>
-          <div className="muted small">{c.positions.map((p) => p.portfolio).join(" · ")} · prices {ago(c.generated_at)}{prices === "updating" && " · getting the latest…"}{prices === "failed" && " · couldn't get newer ones"}</div>
+          <div className="muted small">{c.positions.map((p) => p.portfolio).join(" · ")} · prices updated {updatedAt(c.generated_at)}{prices === "updating" && " · getting the latest…"}{prices === "failed" && " · couldn't get newer ones"}</div>
         </div>
       </div>
 

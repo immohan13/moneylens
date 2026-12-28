@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { useState } from "react";
 import { PriceChart } from "@/components/PriceChart";
 import type { Company } from "@/lib/data";
-import { ago, money, pct } from "@/lib/format";
+import { money, pct } from "@/lib/format";
 import { available, priceCharts, type RangeLabel, showDate } from "@/lib/ranges";
 
 const PERIOD = { "5D": "past 5 days", "1M": "past month", "6M": "past 6 months", YTD: "year to date", "1Y": "past year", "5Y": "past 5 years" };
@@ -41,7 +41,7 @@ export function StockChart({ c }: { c: Company }) {
         )}
       </div>
       <div className="small muted" style={{ marginBottom: 10 }}>
-        {[day, status, c.currency, `updated ${ago(c.generated_at)}`].filter(Boolean).join(" · ")}
+        {[day, status, c.currency].filter(Boolean).join(" · ")}
         {c.chart?.intraday && ` · chart in ${c.market === "IN" ? "India" : "New York"} time`}
       </div>
       {points ? (

@@ -312,6 +312,58 @@ def test_opening_a_page_brings_in_the_latest_prices(app, monkeypatch):
     page.get_by_text("$222.00").first.wait_for()
 
 
+def test_an_open_page_updates_itself_and_says_when(app, monkeypatch):
+    from datetime import datetime
+
+    from pipeline import serve
+
+    asked = []
+    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: asked.append(1) or site.job.update(state="done") or True)
+    path = app.web / "data" / "portfolio.json"
+
+    def save(generated_at, gold):
+        data = json.loads(json.dumps(app.data))
+        data["generated_at"] = generated_at
+        next(h for h in data["holdings"] if h["symbol"] == "GOLD")["value_usd"] = gold
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def shown(iso):
+        return datetime.fromisoformat(iso).astimezone().strftime("%I:%M %p").lstrip("0")
+
+    def settle():
+        """Let replies arrive (real time) and the page's own timers run (its clock) until it has stopped updating."""
+        for _ in range(20):
+            page.wait_for_timeout(100)
+            page.clock.run_for(500)
+        assert "getting the latest" not in status.inner_text()
+
+    page = app.page
+    status = page.get_by_role("status").first
+    page.clock.install(time="2026-06-10T15:00:00Z")  # a Wednesday, 11 AM in New York
+    save("2026-06-10T14:58:00+00:00", 7001.0)
+    app.open(tab="Gold")
+    settle()
+    assert status.inner_text() == f"Prices updated {shown('2026-06-10T14:58:00+00:00')}" and len(asked) == 1
+    page.clock.run_for(4 * 60_000)
+    assert len(asked) == 1
+    save("2026-06-10T15:05:00+00:00", 7002.0)
+    page.clock.run_for(70_000)  # five minutes since the last time
+    settle()
+    page.wait_for_function("document.querySelector('main').innerText.includes('$7,002')")
+    assert len(asked) == 2 and status.inner_text() == f"Prices updated {shown('2026-06-10T15:05:00+00:00')}"
+
+    page.clock.set_system_time("2026-06-13T15:00:00Z")  # Saturday: only once an hour
+    page.reload()
+    page.wait_for_selector("[role=tab]")
+    settle()
+    assert len(asked) == 3 and "Jun 10, " in status.inner_text()
+    page.clock.run_for(50 * 60_000)
+    assert len(asked) == 3
+    page.clock.run_for(11 * 60_000)
+    settle()
+    assert len(asked) == 4
+
+
 def test_reloading_stays_on_the_same_tab(app):
     def selected():
         page.wait_for_selector("[role=tab]")

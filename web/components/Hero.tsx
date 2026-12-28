@@ -4,7 +4,7 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Dividends } from "@/lib/data";
-import { ago, moneyBig, pct, signedMoney } from "@/lib/format";
+import { moneyBig, pct, signedMoney, updatedAt } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function FxChange({ label, value }: { label: string; value?: number | null }) {
@@ -34,7 +34,7 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0, prices = "
             </div>
           )}
           <div className="mt-1 text-sm text-white/90" role="status">
-            Prices updated {ago(generatedAt)}
+            Prices updated {updatedAt(generatedAt)}
             {prices === "updating" && " · getting the latest…"}
             {prices === "failed" && " · couldn't get newer ones"}
           </div>
