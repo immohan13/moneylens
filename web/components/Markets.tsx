@@ -3,24 +3,15 @@
 import { useEffect, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RangeBar } from "@/components/Charts";
+import { RangeButtons } from "@/components/RangeButtons";
 import type { Market } from "@/lib/data";
-import { inrBig, monthStarts, pct, tone } from "@/lib/format";
+import { inrBig, pct, tone } from "@/lib/format";
+import { dateAxis, evenly, monthsOf, type RangeLabel, RANGES, showDate as show, since } from "@/lib/ranges";
 
 export const MARKETS_TAB = "Markets";
 
-const RANGES = [
-  { label: "1D", months: 0 },
-  { label: "1M", months: 1 },
-  { label: "6M", months: 6 },
-  { label: "1Y", months: 12 },
-  { label: "5Y", months: 60 },
-] as const;
-type Range = (typeof RANGES)[number];
-
 const UNIT = { points: "", ounce: "per ounce", barrel: "per barrel" };
 
-const asDate = (d: string) => new Date(`${d}T00:00:00`);
-const show = (d: string, opts: Intl.DateTimeFormatOptions) => asDate(d).toLocaleDateString("en-US", opts);
 const price = (m: Market, v: number) =>
   `${m.unit === "points" ? "" : "$"}${v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -29,29 +20,9 @@ const clock = (t: string) => {
   return `${h % 12 || 12}${min ? `:${String(min).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
 };
 
-/** Points from the last close on or before the start of the range, so the change shown covers the whole range. */
 function inRange(m: Market, months: number) {
   if (!months) return (m.intraday?.times ?? []).map((date, i) => ({ date, value: m.intraday!.values[i] }));
-  const start = asDate(m.as_of);
-  const day = start.getDate();
-  start.setMonth(start.getMonth() - months);
-  if (start.getDate() !== day) start.setDate(0); // e.g. 31 March minus a month is the end of February
-  const from = m.dates.findLastIndex((d) => asDate(d) <= start);
-  return m.dates.map((date, i) => ({ date, value: m.values[i] })).slice(Math.max(0, from));
-}
-
-function axis(dates: string[], months: number): { ticks: string[]; format: (d: string) => string } {
-  if (!months) {
-    const hours = dates.filter((t) => t.endsWith(":00"));
-    const step = Math.ceil(hours.length / 6);
-    return { ticks: hours.filter((_, i) => i % step === 0), format: clock };
-  }
-  if (months === 1) {
-    const step = Math.ceil(dates.length / 6);
-    return { ticks: dates.filter((_, i) => i % step === 0), format: (d) => show(d, { month: "short", day: "numeric" }) };
-  }
-  if (months > 12) return { ticks: dates.filter((d, i) => i > 0 && d.slice(0, 4) !== dates[i - 1].slice(0, 4)), format: (d) => d.slice(0, 4) };
-  return { ticks: monthStarts(dates), format: (d) => show(d, { month: "short", ...(d.slice(5, 7) === "01" && { year: "numeric" }) }) };
+  return evenly(since(m.dates.map((date, i) => ({ date, value: m.values[i] })), months), months);
 }
 
 /** One-line prices above the tabs, like Google Finance. Choosing one opens its chart. */
@@ -76,13 +47,14 @@ export function MarketStrip({ markets, onSelect }: { markets: Market[]; onSelect
   );
 }
 
-function MarketCard({ m, range }: { m: Market; range: Range }) {
-  const points = inRange(m, range.months);
-  const oneDay = !range.months;
+function MarketCard({ m, range }: { m: Market; range: RangeLabel }) {
+  const months = monthsOf(range);
+  const points = inRange(m, months);
+  const oneDay = !months;
   // A day is measured from the previous close, not from where trading opened.
   const change = oneDay ? m.day_pct : (points[points.length - 1].value / points[0].value - 1) * 100;
   const stroke = change >= 0 ? "var(--up)" : "var(--down)";
-  const { ticks, format } = axis(points.map((p) => p.date), range.months);
+  const { ticks, format } = dateAxis(points.map((p) => p.date), months, clock);
   const day = m.price - m.prev_close;
   return (
     <section id={`market-${m.id}`} aria-label={m.name} className="card scroll-mt-4" style={{ marginBottom: 0 }}>
@@ -131,7 +103,7 @@ function MarketCard({ m, range }: { m: Market; range: Range }) {
       </div>
       <div className="num small mt-2 flex flex-wrap justify-between gap-x-4">
         <span>
-          {range.label} <b className={tone(change)}>{pct(change, oneDay ? 2 : 1)}</b>
+          {range === "Max" ? `Since ${points[0].date.slice(0, 4)}` : range} <b className={tone(change)}>{pct(change, oneDay ? 2 : 1)}</b>
         </span>
         {oneDay && <span className="muted">Previous close {price(m, m.prev_close)}</span>}
         <span>
@@ -148,7 +120,7 @@ function MarketCard({ m, range }: { m: Market; range: Range }) {
 }
 
 export function MarketsView({ markets, focus }: { markets: Market[]; focus: { id: string } | null }) {
-  const [range, setRange] = useState<Range>(RANGES[0]);
+  const [range, setRange] = useState<RangeLabel>("1D");
   useEffect(() => {
     if (focus) document.getElementById(`market-${focus.id}`)?.scrollIntoView({ block: "start" });
   }, [focus]);
@@ -156,13 +128,7 @@ export function MarketsView({ markets, focus }: { markets: Market[]; focus: { id
     <>
       <div className="topbar">
         <div className="small muted">Prices from your last refresh, not live. For information only; they aren&apos;t part of your totals.</div>
-        <div className="tabs" style={{ marginBottom: 0 }}>
-          {RANGES.map((r) => (
-            <button key={r.label} aria-pressed={r === range} className={`tab ${r === range ? "active" : ""}`} onClick={() => setRange(r)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <RangeButtons ranges={RANGES.map((r) => r.label)} value={range} onChange={setRange} />
       </div>
       {["US", "India", "Commodities"].map((group) => {
         const list = markets.filter((m) => m.group === group);

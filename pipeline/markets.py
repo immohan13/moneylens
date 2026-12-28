@@ -6,6 +6,7 @@ import pandas as pd
 import yfinance as yf
 
 from . import prices
+from .ranges import session
 
 log = logging.getLogger(__name__)
 
@@ -24,28 +25,13 @@ TIMEZONES = {"US": "America/New_York", "India": "Asia/Kolkata", "Commodities": "
 
 
 def _intraday(bars: pd.DataFrame | None, timezone: str, q: dict) -> dict | None:
-    """The latest session in 5-minute steps, in the exchange's own time, ending at the price shown. None if there's no data for it."""
-    if bars is None:
+    """The latest session in the exchange's own time, for the 1-day chart."""
+    s = session(bars, timezone, q)
+    if s is None:
         return None
-    bars = bars.dropna()
-    bars = bars[bars.index.tz_convert(timezone).strftime("%Y-%m-%d") == q["as_of"]]
-    # A big gap to the price shown means these belong to something else, such as another month's contract.
-    if len(bars) < 3 or abs(bars["Close"].iloc[-1] / q["price"] - 1) > 0.02:
-        return None
-    start = bars.index.tz_convert(timezone)
-    ends = (start + pd.Timedelta(minutes=5)).strftime("%H:%M")
-    values = [float(bars["Open"].iloc[0]), *(float(v) for v in bars["Close"].iloc[:-1]), float(q["price"])]
-    # A bar that ends at midnight still belongs to this day.
-    return {"times": [start[0].strftime("%H:%M"), *("23:59" if t == "00:00" else t for t in ends)], "values": [round(v, 2) for v in values]}
-
-
-def _bars(symbols: list[str]) -> dict[str, pd.DataFrame]:
-    try:
-        df = yf.download(symbols, period="5d", interval="5m", auto_adjust=False, progress=False, threads=True)
-        return {s: pd.DataFrame({"Open": df["Open"][s], "Close": df["Close"][s]}) for s in symbols if s in df["Close"]}
-    except Exception as e:  # noqa: BLE001
-        log.warning("markets: no prices within the day: %s", e)
-        return {}
+    times = s.index.tz_convert(timezone).strftime("%H:%M")
+    # A step that ends at midnight still belongs to this day.
+    return {"times": [times[0], *("23:59" if t == "00:00" else t for t in times[1:])], "values": [round(v, 2) for v in s]}
 
 
 def _summary(s: pd.Series, q: dict) -> dict:
@@ -55,8 +41,11 @@ def _summary(s: pd.Series, q: dict) -> dict:
     s.loc[day] = q["price"]
     year = s[s.index >= day - pd.DateOffset(years=1)]
     older = s[s.index < day - pd.DateOffset(years=1, days=7)]
-    weekly = older[~older.index.to_period("W").duplicated(keep="last")]
-    points = pd.concat([weekly, s[s.index >= day - pd.DateOffset(years=1, days=7)]])
+    recent = older.index >= day - pd.DateOffset(years=5, days=7)
+    weekly, monthly = older[recent], older[~recent]
+    weekly = weekly[~weekly.index.to_period("W").duplicated(keep="last")]
+    monthly = monthly[~monthly.index.to_period("M").duplicated(keep="last")]
+    points = pd.concat([monthly, weekly, s[s.index >= day - pd.DateOffset(years=1, days=7)]])
     return {
         "price": round(float(q["price"]), 2),
         "prev_close": round(float(q["prev_close"]), 2),
@@ -65,7 +54,7 @@ def _summary(s: pd.Series, q: dict) -> dict:
         "high_52w": round(float(year.max()), 2),
         "low_52w": round(float(year.min()), 2),
         "as_of": q["as_of"],
-        # Daily for the last year, weekly before that.
+        # Daily for the last year, weekly for five, monthly before that.
         "dates": [d.strftime("%Y-%m-%d") for d in points.index],
         "values": [round(float(v), 2) for v in points],
     }
@@ -76,13 +65,13 @@ def build(held: dict[str, dict], usd_inr: float, previous: list[dict]) -> tuple[
     between tabs. `previous` is the last refresh's result, used for a market that can't be updated now."""
     symbols = [m[2] for m in MARKETS]
     try:
-        close = yf.download(symbols, period="5y", interval="1d", auto_adjust=False, progress=False, threads=True)["Close"]
+        close = yf.download(symbols, period="max", interval="1d", auto_adjust=False, progress=False, threads=True)["Close"]
         live = prices.live_quotes(symbols)
         series = {s: close[s].dropna() for s in symbols if s in close}
         contract = prices.contracts_behind(series)
         # Within the day, Yahoo's front-month symbols can already follow the next contract.
         traded = {s: contract[s][0] if s in contract else s for s in symbols}
-        bars = _bars(sorted(traded.values()))
+        bars = prices.intraday(sorted(traded.values()))
     except Exception as e:  # noqa: BLE001
         log.warning("markets: %s", e)
         series, live, contract, traded, bars = {}, {}, {}, {}, {}

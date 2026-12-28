@@ -80,6 +80,32 @@ def test_dividends_are_reported_but_never_added_to_value_or_gain(world, rows):
     assert rows["US Stocks", "AAPL"]["gain_usd"] == pytest.approx(2000)
 
 
+def test_every_chart_period_ends_at_todays_value(world, rows):
+    ranges = world.data["chart_ranges"]
+    assert set(ranges["value"]["All"]) == {"1D", "1M", "5Y", "Max"} and set(ranges["balance"]["Retirement"]) == {"1M", "5Y", "Max"}
+    for tab, by_range in ranges["value"].items():
+        mine = [h for (p, _), h in rows.items() if tab in ("All", p)]
+        now, day = sum(h["value_usd"] for h in mine), sum(h["day_change_usd"] for h in mine)
+        for name, points in by_range.items():
+            assert points[-1]["value"] == pytest.approx(now, abs=0.01), (tab, name)
+        if "1D" in by_range:
+            assert by_range["1D"][0]["value"] == pytest.approx(now - day, abs=0.01), tab
+    assert "1D" not in ranges["value"]["Retirement"]  # a fund with one price a day
+    india, us = ranges["value"]["India"]["1D"], ranges["value"]["US Stocks"]["1D"]
+    assert india[0]["date"].endswith("T03:45Z") and india[-1]["date"].endswith("T10:00Z")  # 9:15 to 15:30 in India
+    assert us[0]["date"][11:] in ("13:30Z", "14:30Z") and us[-1]["date"][11:] in ("20:00Z", "21:00Z")
+    everything = ranges["value"]["All"]["1D"]
+    assert (everything[0]["date"], everything[-1]["date"]) == (india[0]["date"], us[-1]["date"])  # one market after the other
+
+
+def test_long_charts_say_how_much_of_the_value_they_cover(world, rows):
+    infy = rows["India", "INFY"]["value_usd"]  # has no past prices
+    total = sum(h["value_usd"] for (p, _), h in rows.items() if p == "India")
+    assert world.data["chart_ranges"]["coverage"]["India"]["5Y"] == round((1 - infy / total) * 100)
+    balance = world.data["chart_ranges"]["balance"]["Retirement"]["Max"]
+    assert balance[0]["paid"] == 4000 and balance[-1]["paid"] == 4450  # from the first contribution
+
+
 def test_markets(world, rows):
     m = {x["id"]: x for x in world.data["markets"]}
     assert list(m) == ["sp500", "nasdaq", "nifty", "sensex", "gold", "brent", "wti"]

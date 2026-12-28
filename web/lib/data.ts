@@ -177,6 +177,13 @@ export type Portfolio = {
   dividends?: Record<string, Dividends>;
   value_history?: Record<string, { date: string; value: number }[]>;
   balance_history?: Record<string, { date: string; value: number; paid: number }[]>;
+  /** Other chart periods by tab; the two above cover a year. 1D has UTC times ("2026-06-12T14:35Z"), the rest dates. */
+  chart_ranges?: {
+    value: Record<string, Partial<Record<"1D" | "1M" | "5Y" | "Max", { date: string; value: number }[]>>>;
+    balance: Record<string, Partial<Record<"1M" | "5Y" | "Max", { date: string; value: number; paid: number }[]>>>;
+    /** Percent of today's value that already had a price when the period starts. */
+    coverage: Record<string, Partial<Record<"1M" | "5Y" | "Max", number>>>;
+  };
 };
 
 export type Snippet = { text: string; tags: string[]; score: number };

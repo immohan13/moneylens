@@ -57,7 +57,28 @@ def test_chart_ends_at_the_total_when_cd_interest_came_after_the_last_session(ap
     (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
     total = f"${round(invested(data) + data['networth']['deposits'][0]['value']):,}"
     chart = app.open().locator(".card", has=app.page.get_by_role("heading", name="Portfolio value"))
+    chart.get_by_role("button", name="1Y", exact=True).click()
     assert total in chart.inner_text()
+
+
+def test_portfolio_chart_for_every_period(app):
+    page = app.open()
+    chart = page.locator(".card", has=page.get_by_role("heading", name="Portfolio value"))
+    total = f"${round(invested(app.data) + app.data['networth']['deposits'][0]['value']):,}"
+    assert [b.inner_text() for b in chart.get_by_role("button").all()] == ["1D", "1M", "6M", "1Y", "5Y", "Max"]
+    assert chart.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
+    assert dollars(chart.locator(".text-sm.num").inner_text()) == pytest.approx(dollars(card(page, "Day change").inner_text()), abs=0.01)
+    for label in ("1D", "1M", "6M", "1Y", "5Y", "Max"):
+        chart.get_by_role("button", name=label, exact=True).click()
+        assert total in chart.inner_text() and not re.search("NaN|undefined|Infinity|Invalid", chart.inner_text())
+        for side, least in (("x", 3 if label != "1D" else 1), ("y", 3)):
+            labels = chart.locator(f".recharts-{side}Axis-tick-labels text").all_text_contents()
+            assert len(labels) >= least and len(labels) == len(set(labels)), (label, labels)
+    page.get_by_role("tab", name="India", exact=True).click()
+    page.get_by_text("no prices that far back").wait_for()  # one of its stocks has no past prices; the period stays chosen
+    page.get_by_role("tab", name="Retirement", exact=True).click()
+    page.get_by_role("heading", name="Retirement balance").wait_for()
+    assert page.get_by_role("button", name="1D", exact=True).count() == 0  # one price a day
 
 
 @pytest.mark.parametrize("tab", TABS)
@@ -150,16 +171,16 @@ def test_market_charts_for_every_range(app):
     sp = page.get_by_role("region", name="S&P 500", exact=True)
     m = next(m for m in app.data["markets"] if m["id"] == "sp500")
     assert page.get_by_role("button", name="1D", exact=True).get_attribute("aria-pressed") == "true"  # the default
-    for label in ("1D", "1M", "6M", "1Y", "5Y"):
+    for label in ("1D", "1M", "6M", "1Y", "5Y", "Max"):
         page.get_by_role("button", name=label, exact=True).click()
         assert page.locator(".recharts-reference-line-line").count() == (7 if label == "1D" else 0)
         assert page.locator(".recharts-area-curve").count() == 7
-        change = float(re.search(label + r"\s+([+-][\d.]+)%", sp.inner_text())[1])
+        change = float(re.search({"Max": r"Since \d{4}"}.get(label, label) + r"\s+([+-][\d.,]+)%", sp.inner_text())[1].replace(",", ""))
         if label == "1D":
             text = sp.inner_text()
             assert change == 1.01 and "Previous close 5,940.00" in text and "New York time" in text and "10 AM" in text
             assert "India time" in page.get_by_role("region", name="Sensex", exact=True).inner_text()
-        if label == "5Y":
+        if label == "Max":
             assert change == pytest.approx((m["values"][-1] / m["values"][0] - 1) * 100, abs=0.06)
         for chart in page.locator(".recharts-wrapper").all():
             for side in ("x", "y"):

@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
-from . import bse, dividends, extract, history, markets, networth, prices, returns, sec
+from . import bse, dividends, extract, history, markets, networth, prices, ranges, returns, sec
 from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE
 from .holdings import Holding, load_all
 from .insights import LLM, ai_priority, company_insight, portfolio_digest, write_insights
@@ -321,6 +321,10 @@ def main(argv: list[str] | None = None) -> int:
     market_rows, market_warnings = markets.build(held, usd_inr, previous)
     warnings += market_warnings
 
+    current_usd = {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}
+    chart_ranges, chart_warnings = ranges.build(holdings, quotes, current_usd)
+    warnings += chart_warnings
+
     digest = portfolio_digest(llm, taste, security_rows)
     portfolio = {
         "generated_at": now,
@@ -334,7 +338,8 @@ def main(argv: list[str] | None = None) -> int:
         "portfolio_returns": portfolio_returns,
         "networth": networth.build(),
         "dividends": dividends.summarize(holdings, dividends.fetch_per_share(holdings), dividends.load_recorded(), flows, usd_inr, today),
-        "value_history": history.value_history(holdings, quotes, prices.FX_HISTORY, {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}),
+        "value_history": history.value_history(holdings, quotes, prices.FX_HISTORY, current_usd),
+        "chart_ranges": chart_ranges,
         "balance_history": history.balance_history(holdings, quotes),
         "markets": market_rows,
         "holdings": rows,

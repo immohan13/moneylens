@@ -10,9 +10,10 @@ import { Hero, StatRow } from "@/components/Hero";
 import { MARKETS_TAB, MarketStrip, MarketsView } from "@/components/Markets";
 import { Welcome } from "@/components/Welcome";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BalanceChart, ValueChart } from "@/components/ValueChart";
+import { available, BalanceChart, type BalancePoint, type Point, ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
 import { type Deposit, loadPortfolio, type Portfolio, type Row } from "@/lib/data";
+import { monthsOf, type RangeLabel, since } from "@/lib/ranges";
 import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
 
 type SortKey = "symbol" | "day_change_usd" | "day_change_pct" | "gain_usd" | "gain_pct" | "value_usd" | "weight_pct" | "latest_doc" | "xirr_pct" | "change_1y_pct";
@@ -56,6 +57,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("All");
   const [market, setMarket] = useState<{ id: string } | null>(null);
+  const [range, setRange] = useState<RangeLabel>("1D");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "day_change_usd", desc: true });
   const [allocBy, setAllocBy] = useState<"portfolio" | "holding">("portfolio");
@@ -147,6 +149,21 @@ export default function Home() {
     .sort((x, y) => y.value - x.value);
   const byHolding: Slice[] = [...holdingSlices.slice(0, 12), { label: `Other (${holdingSlices.length - 12})`, value: holdingSlices.slice(12).reduce((a, s) => a + s.value, 0) }, ...cdSlices];
 
+  const proxy = data.portfolio_returns?.[tab]?.change_1y_proxy ?? undefined;
+  const inTab = data.holdings.filter((h) => tab === "All" || h.portfolio === tab);
+  const worth = inTab.reduce((a, h) => a + (h.value_usd ?? 0), 0);
+  const dayUsd = inTab.reduce((a, h) => a + (h.day_change_usd ?? 0), 0);
+  const withCds = (points: Point[]) =>
+    tab === "All" ? points.map((p, i) => ({ ...p, value: p.value + (i === points.length - 1 || p.date.includes("T") ? cdTotal : deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0)) })) : points;
+  const year = data.value_history?.[tab] ?? [];
+  const values: Partial<Record<RangeLabel, Point[]>> = Object.fromEntries(
+    Object.entries({ ...data.chart_ranges?.value[tab], "1Y": year, "6M": since(year, monthsOf("6M")) }).map(([k, points]) => [k, withCds(points)]),
+  );
+  const paidYear = data.balance_history?.[tab];
+  const balance: Partial<Record<RangeLabel, BalancePoint[]>> | null = paidYear ? { ...data.chart_ranges?.balance[tab], "1Y": paidYear, "6M": since(paidYear, monthsOf("6M")) } : null;
+  const ranges = available(balance ? { ...balance, "1D": values["1D"] } : values);
+  const picker = { range: ranges.includes(range) ? range : ranges.includes("1Y") ? "1Y" : ranges[0], ranges, onRange: setRange } as const;
+
   return (
     <>
       <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} cds={cdTotal} />
@@ -209,15 +226,19 @@ export default function Home() {
         all={tab === "All"}
       />
 
-      {data.balance_history?.[tab] ? (
-        <BalanceChart points={data.balance_history[tab]} title={`${tab} balance`} proxy={data.portfolio_returns?.[tab]?.change_1y_proxy ?? undefined} />
-      ) : (data.value_history?.[tab]?.length ?? 0) > 3 && (
-        <ValueChart
-          points={tab === "All" ? data.value_history![tab].map((p, i, all) => ({ ...p, value: p.value + (i === all.length - 1 ? cdTotal : deposits.reduce((a, d) => a + cdValueOn(d, p.date), 0)) })) : data.value_history![tab]}
-          title={tab === "All" ? "Portfolio value" : `${tab} value`}
-          proxy={data.portfolio_returns?.[tab]?.change_1y_proxy ?? undefined}
-        />
-      )}
+      {picker.ranges.length > 0 &&
+        (balance && picker.range !== "1D" ? (
+          <BalanceChart points={balance[picker.range]!} title={`${tab} balance`} proxy={proxy} {...picker} />
+        ) : (
+          <ValueChart
+            points={values[picker.range]!}
+            title={tab === "All" ? "Portfolio value" : `${tab} value`}
+            proxy={proxy}
+            day={{ usd: dayUsd, pct: worth - dayUsd ? (dayUsd / (worth - dayUsd)) * 100 : null }}
+            covered={data.chart_ranges?.coverage[tab]?.[picker.range as "Max"]}
+            {...picker}
+          />
+        ))}
 
       {tab === "All" && (
         <div className="card">

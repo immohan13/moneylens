@@ -89,14 +89,15 @@ def _within_day(symbols):
     day = (pd.Timestamp(TODAY) - pd.offsets.BDay(1)).strftime("%Y-%m-%d")
     table = {}
     for s in symbols:
-        opens, closes, zone = ("09:15", "15:25", "Asia/Kolkata") if s in ("^NSEI", "^BSESN") else ("09:30", "15:55", "America/New_York")
+        opens, closes, zone = ("09:15", "15:25", "Asia/Kolkata") if s in ("^NSEI", "^BSESN") or s.endswith(".NS") else ("09:30", "15:55", "America/New_York")
         _, prev, last = MARKET.get(s) or CONTRACTS[s[:2]]
+        prev = prev or last
         if s == "BZ=F":
             prev, last = prev - 10, last - 10  # as happens for real: already the next contract
         times = pd.date_range(f"{day} {opens}", f"{day} {closes}", freq="5min", tz=zone).tz_convert("UTC")
         path = np.linspace(prev, last, len(times) + 1)
         table["Open", s], table["Close", s] = pd.Series(path[:-1], index=times), pd.Series(path[1:], index=times)
-    return pd.DataFrame(table)
+    return pd.DataFrame(table).tz_convert("Asia/Kolkata")  # Yahoo's come in the time zone of whichever symbol is first
 
 
 def _download(symbols, period="1y", actions=False, interval="1d", **_):
@@ -108,7 +109,7 @@ def _download(symbols, period="1y", actions=False, interval="1d", **_):
     if interval == "5m":
         return _within_day(symbols)
     end = pd.Timestamp(TODAY) - pd.offsets.BDay(1)
-    days = pd.bdate_range(end - pd.DateOffset(years=int(period[0])), end)
+    days = pd.bdate_range(end - pd.DateOffset(years=12 if period == "max" else int(period[0])), end)
     table = {}
     for s in symbols:
         # Gold's and WTI's contracts are unknown here, as when Yahoo has no data for them.

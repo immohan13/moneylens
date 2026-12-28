@@ -18,7 +18,7 @@ export const inrWords = (v: number) => {
 
 export const signedMoney = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : "-"}${usd.format(Math.abs(v))}`);
 
-export const pct = (v: number | null | undefined, digits = 2) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`);
+export const pct = (v: number | null | undefined, digits = 2) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`);
 
 export const qty = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 4 });
 

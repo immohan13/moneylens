@@ -124,23 +124,43 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
         r.near(h["weight_pct"], h["value_usd"] / sums[p]["value_usd"] * 100, f"{p}/{sym} weight", 0.01)
 
     # Day changes all belong to each market's latest session: a price from an earlier day must not add to today's change.
-    newest: dict[bool, str] = defaultdict(str)
+    def hours(k: tuple) -> str:  # futures (gold) also trade on Sunday evenings and holidays
+        return "futures" if (expected.get(k, {}).get("yf_symbol") or "").endswith("=F") else "India" if k[1] in INDIA else "US"
+
+    newest: dict[str, str] = defaultdict(str)
     listed = {k: h for k, h in shown.items() if h.get("price_date") and k[1] != "FUND" and not expected.get(k, {}).get("price")}
     for k, h in listed.items():
-        newest[k[1] in INDIA] = max(newest[k[1] in INDIA], h["price_date"])
+        newest[hours(k)] = max(newest[hours(k)], h["price_date"])
     for k, h in shown.items():
-        if h.get("price_date") and h["price_date"] < newest[k[1] in INDIA]:
+        if h.get("price_date") and h["price_date"] < newest[hours(k)]:
             r.ok(abs(h["day_change_usd"] or 0) < 0.005, f"{k[0]}/{k[2]}: counts a change from {h['price_date']}, but its market has traded since")
-    for india, day in newest.items():
-        r.ok((today - date.fromisoformat(day)).days <= 5, f"{'India' if india else 'US'} prices stop at {day}")
-        late = sum(h["price_date"] < day for k, h in listed.items() if (k[1] in INDIA) == india)
-        r.ok(late <= 3 or late <= 0.1 * len(listed), f"{late} {'India' if india else 'US'} prices are older than {day}")
+    for where, day in newest.items():
+        if not day:
+            continue
+        r.ok((today - date.fromisoformat(day)).days <= 5, f"{where} prices stop at {day}")
+        late = sum(h["price_date"] < day for k, h in listed.items() if hours(k) == where)
+        r.ok(late <= 3 or late <= 0.1 * len(listed), f"{late} {where} prices are older than {day}")
 
     # The value chart ends at today's value.
     for p, s in {**sums, "All": {"value_usd": sum(s["value_usd"] for s in sums.values())}}.items():
         points = (data.get("value_history") or {}).get(p)
         if points:
             r.near(points[-1]["value"], s["value_usd"], f"{p} chart end", 0.05)
+
+    # So do the other ranges, and the 1-day chart starts at today's value less today's change.
+    ranges = data.get("chart_ranges") or {}
+    for p, by_range in (ranges.get("value") or {}).items():
+        mine = [h for h in shown.values() if p in ("All", h["portfolio"])]
+        now = sum(h["value_usd"] or 0 for h in mine)
+        for name, points in by_range.items():
+            r.near(points[-1]["value"], now, f"{p} {name} chart end", 0.05)
+            r.ok([x["date"] for x in points] == sorted({x["date"] for x in points}), f"{p} {name} chart dates are out of order")
+        if "1D" in by_range:
+            r.near(by_range["1D"][0]["value"], now - sum(h["day_change_usd"] or 0 for h in mine), f"{p} 1-day chart start", 0.05)
+    for p, by_range in (ranges.get("balance") or {}).items():
+        for name, points in by_range.items():
+            r.near(points[-1]["value"], sums[p]["value_usd"], f"{p} {name} balance chart end", 1)
+            r.near(points[-1]["paid"], sums[p]["cost_usd"], f"{p} {name} paid in", 1)
 
     # Contribution accounts: the balance chart ends at today's value and at what was paid in.
     for p, points in (data.get("balance_history") or {}).items():

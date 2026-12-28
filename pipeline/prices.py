@@ -11,6 +11,7 @@ from .holdings import Holding
 
 log = logging.getLogger(__name__)
 
+DEFAULT_INR = 92.0  # only if no exchange rate can be found
 # Weekly USD/INR closes from the last fetch_quotes call (date -> rate).
 FX_HISTORY: dict[str, float] = {}
 # USD/INR change vs the previous daily close and vs a year ago, from the same call.
@@ -140,7 +141,7 @@ def latest(symbol: str, s: pd.Series | None, live: dict | None, contract: tuple[
         # The live quote can already be for the next contract, so it's only used for a session the daily list lacks.
         if not live or live["date"] <= s.dropna().index[-1].strftime("%Y-%m-%d"):
             q = _quote_from_series(s)
-            return {**q, "prev_close": contract[1]} if contract else q
+            return {**q, "prev_close": contract[1], "contract": contract[0]} if contract else q
     return _with_live(s, live)
 
 
@@ -158,6 +159,31 @@ def settle_day_changes(quotes: dict[str, dict], markets: dict[str, str], known: 
         q["late"] = bool(q.get("as_of")) and q["as_of"] < latest.get(markets[hid], "")
         if q["late"]:
             q["prev_close"] = q["price"]
+
+
+def join_demergers(close: pd.DataFrame, holdings: list[Holding]) -> pd.DataFrame:
+    """Scale prices from before a demerger so they join up with the ones after it.
+
+    The drop on that day isn't a loss: the value moved into new shares, which are holdings of their own.
+    """
+    close = close.copy()
+    for symbol, day in {h.yf_symbol: h.demerged for h in holdings if h.demerged and h.yf_symbol in close}.items():
+        s = close[symbol].dropna()
+        before, after = s[s.index < day], s[s.index >= day]
+        if len(before) and len(after):
+            close[symbol] = close[symbol].astype(float).where(close.index >= day, close[symbol] * float(after.iloc[0]) / float(before.iloc[-1]))
+    return close
+
+
+def intraday(symbols: list[str]) -> dict[str, pd.DataFrame]:
+    """5-minute opens and closes of the last few sessions, by symbol, in UTC."""
+    try:
+        df = yf.download(symbols, period="5d", interval="5m", auto_adjust=False, progress=False, threads=True)
+        df.index = df.index.tz_convert("UTC")  # it comes in the first symbol's own time zone
+        return {s: pd.DataFrame({"Open": df["Open"][s], "Close": df["Close"][s]}) for s in symbols if s in df["Close"]}
+    except Exception as e:  # noqa: BLE001
+        log.warning("no prices within the day: %s", e)
+        return {}
 
 
 def _completed_days(s: pd.Series) -> pd.Series:
@@ -178,7 +204,21 @@ def _extend(adjusted: pd.Series, close: pd.Series, live: dict | None) -> pd.Seri
     return adjusted
 
 
+def known_prices(holdings: list[Holding], fund: Holding) -> dict[str, float]:
+    """A fund's real prices on the days it was bought."""
+    return {l["date"]: float(l["price"]) for o in holdings if o.id == fund.id for l in o.lots if l.get("date") and l.get("price")}
+
+
 def track_proxy(proxy: pd.Series, known: dict[str, float], price: float, price_date: str | None) -> dict | None:
+    """Quote of a fund with no public feed, estimated by `track_series`."""
+    s = track_series(proxy, known, price, price_date)
+    q = _quote_from_series(s) if s is not None else None
+    if q and not price_date:
+        q.pop("prev_close")
+    return q
+
+
+def track_series(proxy: pd.Series, known: dict[str, float], price: float, price_date: str | None) -> pd.Series | None:
     """Estimate daily prices of a fund with no public feed from a benchmark that moves like it.
 
     `known` holds the fund's real prices on contribution days. The result passes through those and through
@@ -197,10 +237,7 @@ def track_proxy(proxy: pd.Series, known: dict[str, float], price: float, price_d
     if not ratios:
         return None
     ratio = pd.Series(ratios).reindex(s.index).interpolate(method="time", limit_direction="both")
-    q = _quote_from_series(s * ratio)
-    if q and not price_date:
-        q.pop("prev_close")
-    return q
+    return s * ratio
 
 
 def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
@@ -208,6 +245,8 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
     symbols = sorted({h.yf_symbol for h in holdings if h.yf_symbol} | {h.proxy for h in holdings if h.proxy} | {"INR=X"})
     df = yf.download(symbols, period="1y", interval="1d", auto_adjust=False, progress=False, threads=True)
     close = df["Close"] if isinstance(df.columns, pd.MultiIndex) else df[["Close"]].rename(columns={"Close": symbols[0]})
+
+    close = join_demergers(close, holdings)
 
     # Total return for benchmarks: a fund that reinvests its dividends doesn't drop on ex-dates.
     adjusted = df["Adj Close"] if isinstance(df.columns, pd.MultiIndex) and "Adj Close" in df.columns.get_level_values(0) else close
@@ -237,8 +276,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
         if h.manual_price is not None and not h.yf_symbol:
             quotes[h.id] = {"price": h.manual_price, "prev_close": h.manual_prev_close or h.manual_price, "as_of": h.manual_price_date, "spark": [], "source": "manual"}
             if h.proxy and h.proxy in adjusted:
-                known = {l["date"]: float(l["price"]) for o in holdings if o.id == h.id for l in o.lots if l.get("date") and l.get("price")}
-                tracked = track_proxy(_extend(adjusted[h.proxy], close[h.proxy], live.get(h.proxy)), known, h.manual_price, h.manual_price_date)
+                tracked = track_proxy(_extend(adjusted[h.proxy], close[h.proxy], live.get(h.proxy)), known_prices(holdings, h), h.manual_price, h.manual_price_date)
                 if tracked:
                     quotes[h.id].update(tracked, change_1y_proxy=h.proxy, source="manual")
             continue
@@ -256,8 +294,8 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
             continue
         q["source"] = q.get("source", "yahoo")
         quotes[h.id] = q
-    settle_day_changes(quotes, {h.id: h.market for h in holdings}, {"IN": newest_in})
-    return quotes, usd_inr or 92.0
+    settle_day_changes(quotes, {h.id: h.hours for h in holdings}, {"IN": newest_in})
+    return quotes, usd_inr or DEFAULT_INR
 
 
 # NSE reports the last trade and Yahoo the official close, which differ by up to about 1%. More than this is a wrong price.

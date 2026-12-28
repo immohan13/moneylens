@@ -36,6 +36,7 @@ class Holding:
     manual_price_date: str | None = None  # day `manual_price` was read; later prices follow `proxy`
     proxy: str | None = None  # Yahoo ticker that moves like a manually priced fund (price updates, history, 1Y return)
     interest: float | None = None  # paid per unit per year, in the holding's currency, every six months from first_buy (gold bonds)
+    demerged: str | None = None  # day the price dropped because part of the company was split off into separate shares
     lots_complete: bool = False  # transaction lots net to the held quantity
 
     @property
@@ -55,6 +56,11 @@ class Holding:
     @property
     def currency(self) -> str:
         return "INR" if self.market == "IN" else "USD"
+
+    @property
+    def hours(self) -> str:
+        """Whose trading days its price follows. Futures trade on Sunday evenings and holidays, when no US stock does."""
+        return "futures" if (self.yf_symbol or "").endswith("=F") else self.market
 
     @property
     def yf_symbol(self) -> str | None:
@@ -112,6 +118,7 @@ def load_holdings(path: Path) -> list[Holding]:
                     contrib_start=(r.get("contrib_start") or "").strip() or None,
                     proxy=(r.get("proxy") or "").strip() or None,
                     interest=_num(r.get("interest")),
+                    demerged=(r.get("demerged") or "").strip() or None,
                 )
             )
     return rows
