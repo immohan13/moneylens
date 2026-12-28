@@ -10,10 +10,10 @@ export const AXIS = { tick: { fill: "var(--muted)", fontSize: 12 }, axisLine: fa
 export const TOOLTIP = { background: "var(--card)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow)" };
 
 /** The box shown while pointing at a chart: a date and a few lines. */
-export function Tip({ date, lines }: { date: string; lines: { label: string; value: ReactNode; change?: number }[] }) {
+export function Tip({ date, zone, lines }: { date: string; zone?: string; lines: { label: string; value: ReactNode; change?: number }[] }) {
   return (
     <div className="num px-3 py-2 text-[13px]" style={TOOLTIP}>
-      <div className="mb-1 font-semibold">{showPoint(date)}</div>
+      <div className="mb-1 font-semibold">{showPoint(date, zone)}</div>
       {lines.map((l) => (
         <div key={l.label} className="flex justify-between gap-4">
           <span className="text-muted">{l.label}</span>
@@ -25,7 +25,7 @@ export function Tip({ date, lines }: { date: string; lines: { label: string; val
 }
 
 /** One value over time: its area, the latest point, the previous close on 1D, and volume where there is any. */
-export function PriceChart({ points, up, format, tick, tickWidth = 58, name = "Price", height = 260, prevClose, until, formatAmount, ...picker }: { formatAmount?: (v: number) => string; points: Point[]; up: boolean; format: (v: number) => string; tick: (v: number) => string; tickWidth?: number; name?: string; height?: number; prevClose?: number; until?: string } & Picker) {
+export function PriceChart({ points, up, format, tick, tickWidth = 58, name = "Price", height = 260, prevClose, until, formatAmount, zone, ...picker }: { zone?: string; formatAmount?: (v: number) => string; points: Point[]; up: boolean; format: (v: number) => string; tick: (v: number) => string; tickWidth?: number; name?: string; height?: number; prevClose?: number; until?: string } & Picker) {
   const id = useId();
   const oneDay = picker.range === "1D";
   const rows = oneDay ? untilClose(points, until) : points;
@@ -73,7 +73,7 @@ export function PriceChart({ points, up, format, tick, tickWidth = 58, name = "P
           <Tooltip
             content={({ active, label: date }) => {
               const found = active && date != null ? lines(String(date)) : null;
-              return found && <Tip date={String(date)} lines={found} />;
+              return found && <Tip date={String(date)} zone={zone} lines={found} />;
             }}
           />
           {volume && (

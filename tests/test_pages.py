@@ -209,8 +209,8 @@ def test_market_charts_for_every_range(app):
         change = float(re.search({"MAX": r"Since \d{4}"}.get(label, label) + r"\s+([+-][\d.,]+)%", sp.inner_text())[1].replace(",", ""))
         if label == "1D":
             text = sp.inner_text()
-            assert change == 1.01 and "Prev. close 5,940.00" in text and "New York time" in text and "10 AM" in text
-            assert "India time" in page.get_by_role("region", name="Sensex", exact=True).inner_text()
+            assert change == 1.01 and "Prev. close 5,940.00" in text and "New York time (ET)" in text and "10 AM" in text
+            assert "India time (IST)" in page.get_by_role("region", name="Sensex", exact=True).inner_text()
         if label == "MAX":
             assert change == pytest.approx((m["values"][-1] / m["values"][0] - 1) * 100, abs=0.06)
         for chart in page.locator(".recharts-wrapper").all():
@@ -343,7 +343,8 @@ def test_an_open_page_updates_itself_and_says_when(app, monkeypatch):
         path.write_text(json.dumps(data), encoding="utf-8")
 
     def shown(iso):
-        return datetime.fromisoformat(iso).astimezone().strftime("%I:%M %p").lstrip("0")
+        zone = page.evaluate("new Intl.DateTimeFormat('en-US', {timeZoneName: 'shortGeneric'}).formatToParts().find(p => p.type === 'timeZoneName').value")
+        return f"{datetime.fromisoformat(iso).astimezone().strftime('%I:%M %p').lstrip('0')} {zone}"
 
     def settle():
         """Let replies arrive (real time) and the page's own timers run (its clock) until it has stopped updating."""
@@ -547,6 +548,29 @@ def test_pointing_at_a_chart_shows_the_value_and_that_days_own_change(app):
     page.locator(".chart-panel").get_by_role("button", name="5Y", exact=True).click()
     text = re.sub(r"\s+", " ", _point_at(page, page.locator(".chart-panel"), 0.95))
     assert re.search(r"Price \$[\d.]+ 1 week [+-][\d.]+% \([+-]\$[\d.]+\) Since \w+ \d+, \d{4} [+-]", text), text
+
+
+def test_every_time_says_which_zone_it_is_in(app, browser):
+    context = browser.new_context(viewport={"width": 1280, "height": 900}, timezone_id="America/Los_Angeles")
+    context.add_cookies(app.context.cookies())
+    page = context.new_page()
+    try:
+        page.goto(app.url)
+        page.wait_for_selector(".chart-panel")
+        assert re.fullmatch(r"Prices updated \d+:\d\d [AP]M PT", page.get_by_role("status").first.inner_text())
+        assert "in your local time (PT)" in page.locator("main").inner_text()
+        assert re.search(r"\d [AP]M PT\n", _point_at(page, page.locator(".chart-panel").first, 0.5))
+        page.get_by_role("tab", name="Markets", exact=True).click()
+        for name, zone in (("S&P 500", "ET"), ("Sensex", "IST"), ("USD/INR", "London time")):
+            card = page.get_by_role("region", name=name, exact=True)
+            card.scroll_into_view_if_needed()
+            assert re.search(rf"\d [AP]M {zone}\n", _point_at(page, card.locator(".chart-panel"), 0.5)), name
+        page.goto(app.url + "/company/?id=US-AAPL")
+        page.wait_for_selector(".chart-panel")
+        text = page.locator("main").inner_text()
+        assert re.search(r"prices updated \d+:\d\d [AP]M PT", text) and "New York time (ET)" in text
+    finally:
+        context.close()
 
 
 def test_home_chart_periods(app):

@@ -42,10 +42,10 @@ export function StockChart({ c }: { c: Company }) {
       </div>
       <div className="small muted" style={{ marginBottom: 10 }}>
         {[day, status, c.currency].filter(Boolean).join(" · ")}
-        {c.chart?.intraday && ` · chart in ${c.market === "IN" ? "India" : "New York"} time`}
+        {c.chart?.intraday && ` · chart in ${c.market === "IN" ? "India time (IST)" : "New York time (ET)"}`}
       </div>
       {points ? (
-        <PriceChart points={points} up={up} format={(v) => money(v, c.currency)} tick={tick} height={300} prevClose={c.prev_close ?? undefined} until={c.chart?.intraday?.until} range={range} ranges={ranges} onRange={setChosen} />
+        <PriceChart points={points} up={up} format={(v) => money(v, c.currency)} tick={tick} height={300} prevClose={c.prev_close ?? undefined} until={c.chart?.intraday?.until} zone={c.market === "IN" ? "IST" : "ET"} range={range} ranges={ranges} onRange={setChosen} />
       ) : (
         <p className="muted">No price history is available for this holding, only its latest price.</p>
       )}

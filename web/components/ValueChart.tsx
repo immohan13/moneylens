@@ -3,7 +3,7 @@
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AXIS, PriceChart, Tip } from "@/components/PriceChart";
 import { ChartPanel, type Picker } from "@/components/RangeButtons";
-import { moneyBig, pct, signedMoney } from "@/lib/format";
+import { localZone, moneyBig, pct, signedMoney } from "@/lib/format";
 import { dateAxis, type Point, showDate } from "@/lib/ranges";
 
 const short = (v: number) => (Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e4 ? `$${Math.round(v / 1e3)}k` : `$${Math.round(v).toLocaleString("en-US")}`);
@@ -33,7 +33,7 @@ export function ValueChart({ points, total, title, proxy, day, covered, until, .
           <h2 style={{ marginBottom: 2 }}>{oneDay ? title : `${title}: how today's shares have performed`}</h2>
           <div className="small muted">
             {oneDay
-              ? "Each market's latest trading day, one after the other, in your local time."
+              ? `Each market's latest trading day, one after the other, in your local time (${localZone()}).`
               : `Price change of the shares you hold today ${range === "MAX" ? `since ${points[0].date.slice(0, 4)}` : PERIOD[range]}. This isn't your profit or your past balance: not all of these purchases have dates, so what you held back then isn't known.`}
             {!oneDay && covered != null && covered < 95 && ` About ${100 - covered}% of today's value has no prices that far back, so it's held at its first known price.`}
             {!oneDay && proxy ? ` Past values of funds without a public price are estimated from ${proxy}.` : ""}

@@ -13,7 +13,8 @@ export const MARKETS_TAB = "Markets";
 
 const UNIT = { points: "", ounce: "per ounce", barrel: "per barrel", rupees: "per US dollar" };
 const SIGN = { points: "", ounce: "$", barrel: "$", rupees: "₹" };
-const ZONE = { Currency: "London", US: "New York", India: "India", Commodities: "New York" };
+const NEW_YORK = { short: "ET", long: "New York time (ET)" };
+const ZONE = { Currency: { short: "London time", long: "London time" }, US: NEW_YORK, India: { short: "IST", long: "India time (IST)" }, Commodities: NEW_YORK };
 const TITLE = { Currency: "Currency", US: "US", India: "India", Commodities: "Gold and oil" };
 
 const price = (m: Market, v: number) =>
@@ -111,7 +112,7 @@ function MarketCard({ m, all }: { m: Market; all: { range: RangeLabel } }) {
             {price(m, Math.abs(day))} ({pct(m.day_pct)})
           </div>
           <div className="small muted">{show(m.as_of, { weekday: "short", month: "short", day: "numeric" })}</div>
-          {points[0].date.includes("T") && <div className="small muted">{ZONE[m.group]} time</div>}
+          {points[0].date.includes("T") && <div className="small muted">{ZONE[m.group].long}</div>}
         </div>
       </div>
       <PriceChart
@@ -123,6 +124,7 @@ function MarketCard({ m, all }: { m: Market; all: { range: RangeLabel } }) {
         tick={(v) => v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { maximumFractionDigits: m.unit === "rupees" ? 3 : 2 })}
         prevClose={m.prev_close}
         until={m.intraday?.until}
+        zone={ZONE[m.group].short}
         range={range}
         ranges={ranges}
         onRange={setChosen}

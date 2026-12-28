@@ -83,10 +83,13 @@ export const ago = (iso: string | null | undefined) => {
   return d < 60 ? `${d}d ago` : new Date(iso).toLocaleDateString();
 };
 
-/** When something was updated: "1:05 PM" today, otherwise with its day. */
+/** Short name of this computer's time zone, e.g. "PT". */
+export const localZone = () => new Intl.DateTimeFormat("en-US", { timeZoneName: "shortGeneric" }).formatToParts().find((p) => p.type === "timeZoneName")?.value ?? "";
+
+/** When something was updated: "1:05 PM PT" today, otherwise with its day. */
 export const updatedAt = (iso: string) => {
   const d = new Date(iso);
-  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const time = `${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} ${localZone()}`.trim();
   const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
   if (daysAgo === 0) return time;
   return `${daysAgo === 1 ? "yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;

@@ -1,5 +1,5 @@
 import type { PriceHistory } from "@/lib/data";
-import { monthStarts } from "@/lib/format";
+import { localZone, monthStarts } from "@/lib/format";
 
 export const RANGES = ["1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX"] as const;
 export type RangeLabel = (typeof RANGES)[number];
@@ -13,8 +13,9 @@ const MONTHS: Partial<Record<RangeLabel, number>> = { "1M": 1, "6M": 6, "1Y": 12
 export const asDate = (d: string) => new Date(d.includes("T") ? d : `${d}T00:00:00`);
 export const showDate = (d: string, opts: Intl.DateTimeFormatOptions) => asDate(d).toLocaleDateString("en-US", opts);
 export const showTime = (d: string) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "");
-export const showPoint = (d: string) =>
-  d.includes("T") ? `${showDate(d, { weekday: "short", month: "short", day: "numeric" })}, ${showTime(d)}` : showDate(d, { month: "short", day: "numeric", year: "numeric" });
+/** A point's date, or its time with the zone it's in: `zone` for an exchange's own time, otherwise this computer's. */
+export const showPoint = (d: string, zone?: string) =>
+  d.includes("T") ? `${showDate(d, { weekday: "short", month: "short", day: "numeric" })}, ${showTime(d)} ${d.endsWith("Z") ? localZone() : (zone ?? "")}`.trim() : showDate(d, { month: "short", day: "numeric", year: "numeric" });
 
 /** The day a period is measured from. */
 export function startOf(range: RangeLabel, last: string): Date | null {
