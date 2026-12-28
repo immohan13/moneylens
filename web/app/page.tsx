@@ -13,6 +13,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BalanceChart, type BalancePoint, ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
 import { loadPortfolio, type Portfolio, type Row } from "@/lib/data";
+import { useFreshPrices } from "@/lib/freshPrices";
 import { available, type Charts, type RangeLabel, since } from "@/lib/ranges";
 import { ago, money, moneyBig, pct, qty, ReturnCell, signedMoney, tone } from "@/lib/format";
 
@@ -75,6 +76,10 @@ export default function Home() {
       window.removeEventListener("focus", onShow);
     };
   }, []);
+
+  const prices = useFreshPrices(() => {
+    loadPortfolio().then(setData).catch(() => {});
+  });
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -163,7 +168,7 @@ export default function Home() {
 
   return (
     <>
-      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} cds={cdTotal} />
+      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} cds={cdTotal} prices={prices} />
 
       {markets.length > 0 && (
         <MarketStrip

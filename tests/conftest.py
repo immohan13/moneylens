@@ -84,7 +84,7 @@ def app(world, built_web, browser, tmp_path, monkeypatch):
     monkeypatch.setattr(serve, "MAIN", serve.Site("", web, home, tmp_path / "out"))
     monkeypatch.setattr(serve, "ACCOUNTS", accounts.Accounts(tmp_path / "users"))
     monkeypatch.setattr(serve, "PEOPLE", {})
-    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols: True)
+    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: True)
     monkeypatch.setattr(serve.kite.CONNECTION, "status", lambda: {"accounts": [], "error": ""})
     httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

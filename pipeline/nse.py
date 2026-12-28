@@ -55,7 +55,7 @@ def quotes(symbols: list[str]) -> dict[str, dict]:
             log.debug("NSE quote for %s: %s", symbol, e)
             return None
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         found = {s: q for s, q in zip(symbols, pool.map(one, symbols)) if q}
     if len(found) < len(symbols):
         log.info("NSE answered for %d of %d symbols", len(found), len(symbols))

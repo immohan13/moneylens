@@ -252,6 +252,13 @@ def track_series(proxy: pd.Series, known: dict[str, float], price: float, price_
 
 def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
     """Return ({holding.id: quote}, usd_inr)."""
+    # NSE takes the longest, so it answers while the others are read.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        asked = pool.submit(nse.quotes, sorted({h.symbol for h in holdings if h.exchange == "NSE"}))
+        return _fetch_quotes(holdings, asked.result)
+
+
+def _fetch_quotes(holdings: list[Holding], nse_quotes) -> tuple[dict[str, dict], float]:
     symbols = sorted({h.yf_symbol for h in holdings if h.yf_symbol} | {h.proxy for h in holdings if h.proxy} | {"INR=X"})
     df = yf.download(symbols, period="1y", interval="1d", auto_adjust=False, progress=False, threads=True)
     close = df["Close"] if isinstance(df.columns, pd.MultiIndex) else df[["Close"]].rename(columns={"Close": symbols[0]})
@@ -275,7 +282,7 @@ def fetch_quotes(holdings: list[Holding]) -> tuple[dict[str, dict], float]:
 
     quotes: dict[str, dict] = {}
     live = live_quotes(sorted({s for h in holdings for s in (h.yf_symbol, h.proxy) if s}))
-    on_nse = nse.quotes(sorted({h.symbol for h in holdings if h.exchange == "NSE"}))
+    on_nse = nse_quotes()
     sessions = [q["date"] for s, q in live.items() if s.endswith((".NS", ".BO"))] + [q["date"] for q in on_nse.values()]
     newest_in = max([*sessions, _bse_session(holdings)])
     contract = contracts_behind({h.yf_symbol: close[h.yf_symbol] for h in holdings if h.yf_symbol in FUTURES and h.yf_symbol in close})

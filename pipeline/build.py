@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 from . import bse, dividends, extract, history, markets, networth, prices, ranges, returns, sec
-from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE
+from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE, write_json
 from .holdings import Holding, load_all
 from .insights import LLM, ai_priority, company_insight, portfolio_digest, write_insights
 from .news import fetch_news
@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
             "generated_at": now, "documents": r["docs"], "filings": r["filings"], "news": r["news"],
             "insight": r["insight"], "notes": r["notes"], "errors": r["errors"],
         }
-        path.write_text(json.dumps(detail, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        write_json(path, detail)
 
         ins = r["insight"] or {}
         research = {
@@ -350,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
         "markets": market_rows,
         "holdings": rows,
     }
-    (OUT / "portfolio.json").write_text(json.dumps(portfolio, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    write_json(OUT / "portfolio.json", portfolio)
     log.info("wrote %s (%d holdings)", OUT / "portfolio.json", len(rows))
     return 0
 

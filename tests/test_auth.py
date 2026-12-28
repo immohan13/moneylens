@@ -3,6 +3,7 @@
 import base64
 import http.client
 import json
+from datetime import datetime, timedelta, timezone
 import threading
 import time
 import urllib.parse
@@ -35,7 +36,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(serve, "PEOPLE", {})
     monkeypatch.setattr(serve.kite.CONNECTION, "status", lambda: {"accounts": [{"id": SECRET}], "error": ""})
     started = []
-    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols: started.append(site) or True)
+    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: started.append(site) or True)
     httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     port = httpd.server_address[1]
@@ -127,6 +128,64 @@ def test_edits_and_refreshes_stay_with_the_person_who_made_them(server):
     site.data.mkdir(parents=True)
     (site.data / "portfolio.json").write_text("other's own", encoding="utf-8")
     assert other("/data/portfolio.json").text == "other's own" and owner("/data/portfolio.json").text == SECRET
+
+
+def test_opening_a_page_fetches_prices_only_when_they_are_old(server):
+    owner, stranger = server.browser().sign_up("owner@example.com"), server.browser()
+    data = server.web / "data" / "portfolio.json"
+
+    def ask(seconds_old):
+        data.write_text(json.dumps({"generated_at": (datetime.now(timezone.utc) - timedelta(seconds=seconds_old)).isoformat()}), encoding="utf-8")
+        server.started.clear()
+        return owner("/api/refresh", {"prices": True}).json()["state"], len(server.started)
+
+    assert ask(3600) == ("running", 1)
+    assert ask(30) == ("fresh", 0)
+    serve.MAIN.job["state"] = "running"
+    assert ask(30)[0] == "running"  # the page waits for the one that's under way
+    serve.MAIN.job["state"] = "idle"
+    data.unlink()
+    server.started.clear()
+    assert owner("/api/refresh", {"prices": True}).json()["state"] == "none"  # no dashboard yet
+    assert stranger("/api/refresh", {"prices": True}).status == 401 and not server.started
+
+
+def test_price_update_keeps_new_holdings_waiting_for_their_research(monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(serve, "_refresh", lambda site, symbols: ran.append(symbols))
+    site = serve.Site("", tmp_path, tmp_path, tmp_path)
+    site.job["pending"] = ["NEW"]
+    assert serve._start_refresh(site, [], prices=True) and site.job["pending"] == ["NEW"]
+    site.job["state"] = "idle"
+    assert serve._start_refresh(site, ["NEW"]) and site.job["pending"] == []
+
+
+def test_publishing_never_leaves_the_page_without_data(tmp_path):
+    built, target = tmp_path / "built", tmp_path / "served"
+    for folder, names in ((built, ("portfolio.json", "companies/A.json")), (target, ("portfolio.json", "companies/A.json", "companies/SOLD.json"))):
+        for n in names:
+            (folder / n).parent.mkdir(parents=True, exist_ok=True)
+            (folder / n).write_text(json.dumps({"from": folder.name, "filler": "x" * 200_000}), encoding="utf-8")
+    stop, bad = threading.Event(), []
+
+    def read():
+        while not stop.is_set():
+            try:
+                json.loads((target / "portfolio.json").read_text(encoding="utf-8"))
+            except PermissionError:
+                pass
+            except Exception as e:  # noqa: BLE001
+                bad.append(repr(e))
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    for _ in range(20):
+        serve._publish(built, target)
+    stop.set()
+    reader.join()
+    assert bad == []
+    assert sorted(p.name for p in target.rglob("*") if p.is_file()) == ["A.json", "portfolio.json"]
+    assert json.loads((target / "portfolio.json").read_text(encoding="utf-8"))["from"] == "built"
 
 
 def test_sign_out_and_password_change_end_sessions(server):

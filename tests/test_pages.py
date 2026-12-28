@@ -274,6 +274,43 @@ def test_open_page_picks_up_new_data_and_keeps_the_tab(app):
     assert page.get_by_role("tab", name="Gold", exact=True).get_attribute("aria-selected") == "true"
 
 
+def test_opening_a_page_brings_in_the_latest_prices(app, monkeypatch):
+    from pipeline import serve
+
+    path = app.web / "data" / "portfolio.json"
+    data = json.loads(json.dumps(app.data))
+    data["generated_at"] = "2026-01-02T03:04:05+00:00"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: site.job.update(state="running") or True)
+    page = app.open(tab="Gold")
+    page.get_by_text("getting the latest").wait_for()
+    assert "$6,000" in page.locator("main").inner_text()  # the saved prices show meanwhile
+    for h in data["holdings"]:
+        if h["symbol"] == "GOLD":
+            h["value_usd"] = 7777.0
+    path.write_text(json.dumps(data), encoding="utf-8")
+    serve.MAIN.job["state"] = "done"
+    page.wait_for_function("document.querySelector('main').innerText.includes('$7,777')")
+    assert page.get_by_text("getting the latest").count() == 0
+    assert page.get_by_role("tab", name="Gold", exact=True).get_attribute("aria-selected") == "true"
+
+    serve.MAIN.job["state"] = "idle"
+    page.reload()
+    page.get_by_text("getting the latest").wait_for()
+    serve.MAIN.job["state"] = "error"
+    page.get_by_text("couldn't get newer ones").wait_for()
+    assert page.get_by_role("tab").count() > 3  # the saved dashboard stays
+
+    app.open("/company/?id=US-AAPL")
+    serve.MAIN.job["state"] = "idle"
+    page.reload()
+    page.get_by_text("getting the latest").wait_for()
+    company = app.web / "data" / "companies" / "US-AAPL.json"
+    company.write_text(company.read_text(encoding="utf-8").replace('"price": 200.0', '"price": 222.0', 1), encoding="utf-8")
+    serve.MAIN.job["state"] = "done"
+    page.get_by_text("$222.00").first.wait_for()
+
+
 def test_filter_and_sort(app):
     page = app.open()
     page.get_by_placeholder("Filter symbol or name").fill("reliance")

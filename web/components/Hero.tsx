@@ -16,7 +16,7 @@ function FxChange({ label, value }: { label: string; value?: number | null }) {
   );
 }
 
-export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value: number; generatedAt: string; usdInr: number; cds?: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
+export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0, prices = "idle" }: { prices?: "idle" | "updating" | "failed"; value: number; generatedAt: string; usdInr: number; cds?: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
   return (
     <header className="relative mb-5 overflow-hidden rounded-3xl bg-hero px-6 py-6 text-white shadow-lg shadow-sky-900/20">
       <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-white/10 blur-2xl" />
@@ -33,8 +33,10 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0 }: { value:
               Stocks, funds &amp; gold {moneyBig(value)} + CDs {moneyBig(cds)}
             </div>
           )}
-          <div className="mt-1 text-sm text-white/90">
-            Updated {ago(generatedAt)}
+          <div className="mt-1 text-sm text-white/90" role="status">
+            Prices updated {ago(generatedAt)}
+            {prices === "updating" && " · getting the latest…"}
+            {prices === "failed" && " · couldn't get newer ones"}
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">

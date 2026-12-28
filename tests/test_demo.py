@@ -30,7 +30,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(serve, "ACCOUNTS", accounts.Accounts(tmp_path / "users"))
     session = serve.ACCOUNTS.start_session(serve.ACCOUNTS.sign_up("owner@example.com", "violet kettle orbit"))
     started = []
-    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols: started.append(site.prefix) or True)
+    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: started.append(site.prefix) or True)
     monkeypatch.setattr(serve.kite.CONNECTION, "status", lambda: {"accounts": [{"id": SECRET}], "error": ""})
     httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

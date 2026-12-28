@@ -16,7 +16,8 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
   GET  /api/manage/state                                                               -> portfolios, holdings, transactions, personal
   GET  /api/manage/search?q=                                                           -> symbol search (US / NSE / BSE)
   POST /api/manage          {action, ...}                                              -> edit (see pipeline.manage.ACTIONS)
-  POST /api/refresh                                                                    -> rebuild dashboard data
+  POST /api/refresh         {prices?}                                                  -> rebuild dashboard data; with prices, only
+                                                                                          prices, and only if they're not fresh
   GET  /api/status                                                                     -> refresh progress
   POST /api/kite/login      {}                                                         -> Zerodha sign-in URL
   GET  /api/kite/status                                                                -> saved accounts
@@ -39,6 +40,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from datetime import datetime
 from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -46,7 +48,7 @@ from pathlib import Path
 
 from . import demo, importer, kite, manage
 from .accounts import ACCOUNTS, SESSION_DAYS, AccountError
-from .config import OUT, ROOT
+from .config import OUT, ROOT, replace_file
 from .google_login import GOOGLE, GoogleError
 
 MAX_BODY = 22 * 1024 * 1024  # 15 MB file, base64-encoded
@@ -54,6 +56,8 @@ ALLOWED_HOSTS = {"localhost", "127.0.0.1"}
 SESSION_COOKIE, OAUTH_COOKIE = "ml_session", "ml_oauth"
 DATA_FILE = re.compile(r"/data/(portfolio|companies/[A-Za-z0-9_-]+)\.json")
 SAFE_NEXT = re.compile(r"/(?!/)[A-Za-z0-9/_?=&%.-]*")
+
+FRESH_SECONDS = 120  # opening a page doesn't fetch prices again if they're newer than this
 
 JOB_LOCK = threading.Lock()
 
@@ -104,12 +108,43 @@ def _pages(web: Path) -> set[str]:
     return _PAGES[web][1]
 
 
-def _start_refresh(site: Site, symbols: list[str]) -> bool:
-    """Start a background rebuild unless one is running. Symbols get fresh filings/news; everything gets new prices."""
+def _data_dir(site: Site) -> Path:
+    return site.data or site.web / "data"
+
+
+def _prices_age(site: Site) -> float | None:
+    """Seconds since the shown prices were fetched; None if there is no dashboard yet."""
+    try:
+        made = json.loads((_data_dir(site) / "portfolio.json").read_text(encoding="utf-8"))["generated_at"]
+        return time.time() - datetime.fromisoformat(made).timestamp()
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _publish(built: Path, target: Path) -> None:
+    """Copy generated data to where it's served from, file by file, so an open page never finds it missing or half-copied."""
+    names = {p.relative_to(built) for p in built.rglob("*.json")}
+    for name in sorted(names, key=lambda n: n.name == "portfolio.json"):  # the overview last
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        tmp = target / name.with_name(name.name + ".tmp")
+        shutil.copyfile(built / name, tmp)
+        replace_file(tmp, target / name)
+    for old in target.rglob("*.json"):
+        if old.relative_to(target) not in names:
+            old.unlink(missing_ok=True)
+
+
+def _start_refresh(site: Site, symbols: list[str], prices: bool = False) -> bool:
+    """Start a background rebuild unless one is running. Symbols get fresh filings/news; everything gets new prices.
+
+    With `prices`, edits still waiting for their filings and news keep waiting for a full refresh."""
     with JOB_LOCK:
         if site.job["state"] == "running":
             return False
-        site.job.update(state="running", message=f"Refreshing dashboard ({len(symbols)} new/changed symbols)…", started=time.time(), finished=None, pending=[])
+        message = "Updating prices…" if prices else f"Refreshing dashboard ({len(symbols)} new/changed symbols)…"
+        site.job.update(state="running", message=message, started=time.time(), finished=None)
+        if not prices:
+            site.job["pending"] = []
     threading.Thread(target=_refresh, args=(site, symbols), daemon=True).start()
     return True
 
@@ -122,10 +157,7 @@ def _refresh(site: Site, symbols: list[str]) -> None:
         proc = subprocess.run(cmd, cwd=ROOT, env=site.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
         if proc.returncode != 0:
             raise RuntimeError((proc.stderr or proc.stdout)[-600:])
-        target = site.data or site.web / "data"
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.copytree(site.out, target)
+        _publish(site.out, _data_dir(site))
         site.job.update(state="done", message="Dashboard updated.", finished=time.time())
     except Exception as e:  # noqa: BLE001
         site.job.update(state="error", message=str(e)[-600:], finished=time.time())
@@ -274,7 +306,7 @@ class Handler(SimpleHTTPRequestHandler):
         route = urllib.parse.unquote(self.route.partition("?")[0])
         if DATA_FILE.fullmatch(route):
             site = self.site
-            return str((site.data or site.web / "data") / route.removeprefix("/data/")) if site else missing
+            return str(_data_dir(site) / route.removeprefix("/data/")) if site else missing
         pages, name = _pages(web), route.strip("/")
         if name in pages and not route.endswith("/"):
             return str(web / name)
@@ -442,6 +474,15 @@ class Handler(SimpleHTTPRequestHandler):
                     site.job["pending"].append(str(sym).upper())
                 site.job["dirty"] = True
             return self._json(200, {"ok": True, "state": manage.state(site.home)})
+
+        if route == "/api/refresh" and payload.get("prices"):
+            age = _prices_age(site)
+            if age is None:
+                return self._json(200, {"state": "none"})
+            if age < FRESH_SECONDS and site.job["state"] != "running":
+                return self._json(200, {"state": "fresh"})
+            _start_refresh(site, [], prices=True)  # or one is already running, which is just as good
+            return self._json(200, {"state": "running"})
 
         if route == "/api/refresh":
             with JOB_LOCK:

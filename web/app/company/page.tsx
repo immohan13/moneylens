@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { RangeBar } from "@/components/Charts";
 import { StockChart } from "@/components/StockChart";
 import { loadCompany, loadPortfolio, type Company, type Doc } from "@/lib/data";
+import { useFreshPrices } from "@/lib/freshPrices";
 import { ago, money, pct, qty, safeUrl, signedMoney, tone } from "@/lib/format";
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -47,6 +48,10 @@ function CompanyView() {
     loadPortfolio().then((p) => setTaste(p.taste)).catch(() => {});
   }, [id]);
 
+  const prices = useFreshPrices(() => {
+    if (id) loadCompany(id).then(setC).catch(() => {});
+  });
+
   if (error) return <div className="card">Couldn&apos;t load {id}: {error}</div>;
   if (!c) return <p className="muted">Loading…</p>;
 
@@ -65,7 +70,7 @@ function CompanyView() {
           <h1>
             {c.name} <span className="muted">· {c.symbol} · {c.exchange}</span>
           </h1>
-          <div className="muted small">{c.positions.map((p) => p.portfolio).join(" · ")} · data {ago(c.generated_at)}</div>
+          <div className="muted small">{c.positions.map((p) => p.portfolio).join(" · ")} · prices {ago(c.generated_at)}{prices === "updating" && " · getting the latest…"}{prices === "failed" && " · couldn't get newer ones"}</div>
         </div>
       </div>
 

@@ -43,6 +43,24 @@ def sha(*parts: str) -> str:
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:24]
 
 
+def replace_file(new: Path, path: Path) -> None:
+    """Put `new` in place of `path` in one step, so nobody can read a half-written file."""
+    for attempt in range(40):
+        try:
+            os.replace(new, path)
+            return
+        except PermissionError:  # on Windows, while someone is reading it
+            if attempt == 39:
+                raise
+            time.sleep(0.05)
+
+
+def write_json(path: Path, value) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    replace_file(tmp, path)
+
+
 def cache_get(namespace: str, key: str, max_age_hours: float | None = None):
     path = CACHE / namespace / f"{key}.json"
     if not path.exists():
