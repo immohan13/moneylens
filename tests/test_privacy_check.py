@@ -69,3 +69,10 @@ def test_the_exact_values_in_env_are_blocked_whatever_they_look_like(tmp_path):
     (tmp_path / ".env").write_text(f"# LLM_API_KEY=commented-out\nLLM_MODEL=some-model-name\nLLM_API_KEY={odd}\nGOOGLE_CLIENT_SECRET=\n", encoding="utf-8")
     assert privacy_check.env_secrets(tmp_path) == {"LLM_API_KEY": odd}
     assert privacy_check.find_secrets("AQ" + "." + "Ab1_" * 10) == ["API key"]
+
+
+def test_short_tickers_are_not_confused_with_code():
+    terms = {"MAP", "WXYZ"}
+    assert privacy_check.find_leaks("x = map(f, y); holds MAP", terms) == ["MAP"]
+    assert privacy_check.find_leaks("x = map(f, y)", terms) == []
+    assert privacy_check.find_leaks("a wxyz b", terms) == ["wxyz"]  # longer ones still count either way

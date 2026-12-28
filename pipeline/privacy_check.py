@@ -151,7 +151,9 @@ def private_amounts(root=ROOT) -> set[str]:
 def find_leaks(text: str, terms: set[str]) -> list[str]:
     if not terms:
         return []
-    pattern = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)) + r")(?![A-Za-z0-9])", re.I)
+    # Three-letter tickers are often ordinary words in code, such as "len", so they only count in capitals.
+    words = "|".join(f"(?-i:{t})" if re.fullmatch(r"[A-Z]{3}", t) else re.escape(t) for t in sorted(terms, key=len, reverse=True))
+    pattern = re.compile(rf"(?<![A-Za-z0-9])({words})(?![A-Za-z0-9])", re.I)
     return sorted({m.group(1) for m in pattern.finditer(text)}, key=str.lower)
 
 
