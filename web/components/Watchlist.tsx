@@ -30,7 +30,7 @@ export function WatchlistView({ stocks, onData }: { stocks: Watched[]; onData: (
   const router = useRouter();
   // The saved list itself. It can be newer than the dashboard's data, which only changes with a refresh.
   const [saved, setSaved] = useState<Saved[]>(stocks);
-  const [quick, setQuick] = useState<Record<string, number>>({});
+  const [quick, setQuick] = useState<Record<string, Partial<Watched>>>({});
   const [error, setError] = useState<string | null>(null);
   const [stuck, setStuck] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean } | null>(null);
@@ -48,8 +48,21 @@ export function WatchlistView({ stocks, onData }: { stocks: Watched[]; onData: (
   }, []);
 
   const byId = new Map(stocks.map((s) => [s.id, s]));
-  const lines: Line[] = saved.map((s) => ({ ...s, ...byId.get(s.id), added: s.added }));
-  const missing = lines.some((l) => l.price === undefined);
+  const lines: Line[] = saved.map((s) => ({ ...s, ...(byId.get(s.id) ?? quick[s.id]), added: s.added }));
+  const waiting = saved.filter((s) => !byId.has(s.id)).map((s) => s.id);
+  const missing = waiting.length > 0;
+
+  // A new stock's own numbers take a few seconds; its page (charts, news, filings) comes with the refresh.
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const id of waiting) {
+      if (asked.current.has(id)) continue;
+      asked.current.add(id);
+      api<{ quote: Partial<Watched> | null }>(`watchlist/quote?id=${encodeURIComponent(id)}`)
+        .then((r) => !left.current && r.quote && setQuick((q) => ({ ...q, [id]: r.quote! })))
+        .catch(() => {});
+    }
+  });
 
   // While a stock is waiting for its data, check on the refresh and load the result.
   useEffect(() => {
@@ -74,10 +87,7 @@ export function WatchlistView({ stocks, onData }: { stocks: Watched[]; onData: (
   const add = async (h: SearchHit) => {
     setError(null);
     try {
-      const r = await api<{ stocks: Saved[]; quote: { price: number } | null }>("watchlist", { add: h });
-      const row = r.stocks.at(-1);
-      if (row && r.quote) setQuick((q) => ({ ...q, [row.id]: r.quote!.price }));
-      setSaved(r.stocks);
+      setSaved((await api<{ stocks: Saved[] }>("watchlist", { add: h })).stocks);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -86,6 +96,7 @@ export function WatchlistView({ stocks, onData }: { stocks: Watched[]; onData: (
     setError(null);
     try {
       setSaved((await api<{ stocks: Saved[] }>("watchlist", { remove: l.id })).stocks);
+      asked.current.delete(l.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -141,7 +152,8 @@ export function WatchlistView({ stocks, onData }: { stocks: Watched[]; onData: (
             <tbody>
               {shown.map((l) => {
                 const currency = l.exchange === "US" ? "USD" : "INR";
-                const ready = l.price !== undefined;
+                const ready = byId.has(l.id); // its page exists
+                const priced = l.price !== undefined;
                 return (
                   <tr key={l.id} onClick={() => ready && router.push(`/company/?id=${encodeURIComponent(l.id)}`)} style={ready ? undefined : { cursor: "default" }}>
                     <td>
@@ -149,9 +161,14 @@ export function WatchlistView({ stocks, onData }: { stocks: Watched[]; onData: (
                         {l.symbol} <Badge tone={l.exchange === "US" ? "blue" : "amber"}>{l.exchange}</Badge> {l.owned && <Badge tone="teal">You own this</Badge>}
                       </div>
                       <div className="name">{l.name}</div>
+                      {!ready && priced && (
+                        <div className="small muted inline-flex items-center gap-1.5">
+                          {stuck ? "Its page isn't ready; reload in a few minutes" : <><Loader2 size={12} className="animate-spin" /> Getting its charts and news…</>}
+                        </div>
+                      )}
                     </td>
-                    <td>{ready ? money(l.price, currency) : quick[l.id] ? money(quick[l.id], currency) : "—"}</td>
-                    {ready ? (
+                    <td>{priced ? money(l.price, currency) : "—"}</td>
+                    {priced ? (
                       <>
                         <td className={tone(l.day_change_pct)}>
                           {l.price != null && l.prev_close != null ? `${l.price >= l.prev_close ? "+" : "-"}${money(Math.abs(l.price - l.prev_close), currency)}` : "—"}
@@ -183,7 +200,7 @@ export function WatchlistView({ stocks, onData }: { stocks: Watched[]; onData: (
                           "Its data didn't come through. Reload the page in a few minutes to try again."
                         ) : (
                           <span className="inline-flex items-center gap-2">
-                            <Loader2 size={14} className="animate-spin" /> Getting its prices, charts and news…
+                            <Loader2 size={14} className="animate-spin" /> Getting its prices…
                           </span>
                         )}
                       </td>

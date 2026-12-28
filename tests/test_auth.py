@@ -131,15 +131,17 @@ def test_edits_and_refreshes_stay_with_the_person_who_made_them(server):
 
 
 def test_watchlists_are_private(server, monkeypatch):
-    monkeypatch.setattr(serve, "_quick_quote", lambda symbol, exchange: {"price": 5.0})
+    monkeypatch.setattr(serve.watchlist, "quick_row", lambda row: {"price": 5.0})
     owner, other, stranger = server.browser().sign_up("owner@example.com"), server.browser().sign_up("other@example.com"), server.browser()
     r = owner("/api/watchlist", {"add": {"symbol": "AMZN", "exchange": "US", "name": SECRET}}).json()
-    assert [s["id"] for s in r["stocks"]] == ["US-AMZN"] and r["quote"] == {"price": 5.0} and server.started[-1] is serve.MAIN
+    assert [s["id"] for s in r["stocks"]] == ["US-AMZN"] and server.started[-1] is serve.MAIN
     assert owner("/api/watchlist").json()["stocks"][0]["name"] == SECRET and (server.home / "watchlist.csv").exists()
     assert other("/api/watchlist").json() == {"stocks": []}
+    assert owner("/api/watchlist/quote?id=US-AMZN").json() == {"quote": {"price": 5.0}}
+    assert other("/api/watchlist/quote?id=US-AMZN").json() == {"quote": None} and stranger("/api/watchlist/quote?id=US-AMZN").status == 401
     assert other("/api/watchlist", {"remove": "US-AMZN"}).status == 400
     assert stranger("/api/watchlist").status == 401 and stranger("/api/watchlist", {"remove": "US-AMZN"}).status == 401
-    assert owner("/api/watchlist", {"remove": "US-AMZN"}).json() == {"stocks": [], "quote": None}
+    assert owner("/api/watchlist", {"remove": "US-AMZN"}).json() == {"stocks": []}
 
 
 def test_opening_a_page_fetches_prices_only_when_they_are_old(server):

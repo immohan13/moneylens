@@ -43,6 +43,17 @@ def test_change_since_added_starts_at_that_days_close():
     assert watchlist.since_added(chart, 110.0, "2020-01-01") is None and watchlist.since_added(None, 110.0, "2026-06-12") is None
 
 
+def test_a_new_stock_has_its_own_numbers_right_away(monkeypatch):
+    q = {"price": 110.0, "prev_close": 100.0, "as_of": "2026-06-15", "spark": [1, 2], "change_1m_pct": 3.0, "high_52w": 120.0, "hist": {"2026-06-05": 90.0, "2026-06-12": 100.0}}
+    monkeypatch.setattr(watchlist.prices, "fetch_quotes", lambda hs: ({hs[0].id: q}, 90))
+    row = {"symbol": "AMZN", "exchange": "US", "name": "Amazon", "added": "2026-06-15"}
+    got = watchlist.quick_row(row)
+    assert (got["price"], got["day_change_pct"], got["since_added_pct"], got["change_1m_pct"], got["currency"]) == (110.0, pytest.approx(10), 0, 3.0, "USD")
+    assert watchlist.quick_row({**row, "added": "2026-06-12"})["since_added_pct"] == pytest.approx(10)
+    monkeypatch.setattr(watchlist.prices, "fetch_quotes", lambda hs: ({}, 90))
+    assert watchlist.quick_row(row) is None
+
+
 def test_a_portfolio_cannot_take_the_name_of_an_app_tab(tmp_path):
     (tmp_path / "holdings.csv").write_text("portfolio,symbol,exchange,name,quantity,avg_cost\nMine,AAPL,US,Apple,1,1\n", encoding="utf-8")
     for name in ("Watchlist", "markets", " All "):

@@ -175,7 +175,9 @@ def test_market_strip_opens_the_markets_tab(app):
     strip = page.get_by_label("Market prices")
     assert [b.split("\n")[0] for b in strip.get_by_role("button").all_inner_texts()] == ["S&P 500", "Nasdaq", "Nifty 50", "Sensex", "Gold", "Brent oil", "WTI oil"]
     sensex = strip.get_by_role("button", name="Sensex").inner_text()
-    assert "1,20,000.00" in sensex and "-0.99%" in sensex  # Indian digit grouping
+    assert "1,20,000.00" in sensex and "-0.99%" in sensex and "(-1,200.00)" in sensex  # Indian digit grouping
+    assert strip.locator("polyline").count() == 7
+    assert strip.get_by_role("button", name="Sensex").locator("polyline").get_attribute("stroke") == "var(--down)"
     strip.get_by_role("button", name="Brent oil").click()
     assert page.get_by_role("tab", name="Markets", exact=True).get_attribute("aria-selected") == "true"
     brent = page.get_by_role("region", name="Brent oil", exact=True)
@@ -184,9 +186,9 @@ def test_market_strip_opens_the_markets_tab(app):
     assert "₹86,807 per 10 grams" in page.get_by_role("region", name="Gold", exact=True).inner_text()
 
 
-def test_exchange_rate_chart_is_first_and_agrees_with_the_header(app):
+def test_exchange_rate_chart_is_last_and_agrees_with_the_header(app):
     page = app.open(tab="Markets")
-    assert page.locator("main section[id^=market-]").first.get_attribute("aria-label") == "USD/INR"
+    assert page.locator("main section[id^=market-]").last.get_attribute("aria-label") == "USD/INR"
     card_text = page.get_by_role("region", name="USD/INR", exact=True).inner_text()
     assert "₹90.00 per US dollar" in card_text and "(+0.50%)" in card_text and "London time" in card_text
     page.get_by_label("Period for all charts").get_by_role("button", name="1Y", exact=True).click()
@@ -382,7 +384,7 @@ def test_watchlist_add_open_and_remove(app, monkeypatch):
 
     hit = {"symbol": "PEP", "exchange": "US", "name": "PepsiCo, Inc.", "type": "EQUITY"}
     monkeypatch.setattr(serve.manage, "search", lambda q: [hit])
-    monkeypatch.setattr(serve, "_quick_quote", lambda symbol, exchange: {"price": 55.5})
+    monkeypatch.setattr(serve.watchlist, "quick_row", lambda row: {"price": 55.5, "prev_close": 50.0, "day_change_pct": 11.0, "spark": [1, 2], "since_added_pct": 0})
     monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: site.job.update(state="running") or True)
     page = app.open(tab="Watchlist")
     rows = page.locator("tbody tr")
@@ -392,8 +394,10 @@ def test_watchlist_add_open_and_remove(app, monkeypatch):
     page.get_by_label("Add a stock to your watchlist").fill("pepsi")
     page.get_by_role("button", name="PepsiCo").click()
     row = page.locator("tbody tr", has_text="PEP")
-    row.get_by_text("Getting its prices").wait_for()
-    assert "$55.50" in row.inner_text()  # a price right away
+    row.get_by_text("Getting its charts and news").wait_for()
+    assert "$55.50" in row.inner_text() and "+11.00%" in row.inner_text()  # its numbers don't wait for the refresh
+    row.click()
+    assert "/company/" not in page.url  # its page isn't there yet
     data = json.loads(json.dumps(app.data))
     data["watchlist"].append({**data["watchlist"][0], "id": "US-PEP", "symbol": "PEP", "name": hit["name"], "price": 56.0, "prev_close": 50.0, "day_change_pct": 12.0})
     (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")

@@ -6,14 +6,17 @@ They get prices, charts, news and filings like holdings do, but never count towa
 import csv
 import re
 import shutil
+import threading
 from datetime import date, datetime
 from pathlib import Path
 
+from . import prices
 from .holdings import Holding
 
 FIELDS = ["symbol", "exchange", "name", "added"]
 EXCHANGES = ("US", "NSE", "BSE")
 MAX_STOCKS = 100
+_LOCK = threading.Lock()  # the price library handles one download at a time
 SYMBOL = re.compile(r"^[A-Z0-9.&\-_^]{1,24}$")
 
 
@@ -70,6 +73,23 @@ def remove(home: Path, stock_id: str) -> None:
 def holding(row: dict) -> Holding:
     """As a holding of nothing, so it goes through the same steps as the real ones."""
     return Holding("", row["symbol"], row["exchange"], row["name"] or row["symbol"], 0.0, None, None, bse_code=row["symbol"] if row["exchange"] == "BSE" and row["symbol"].isdigit() else None)
+
+
+def quick_row(row: dict) -> dict | None:
+    """The numbers of one stock, fetched on their own in a few seconds: a full refresh does all your holdings first."""
+    h = holding(row)
+    with _LOCK:
+        q = prices.fetch_quotes([h])[0].get(h.id)
+    if not q:
+        return None
+    hist = q.get("hist") or {}
+    before = [v for d, v in sorted(hist.items()) if d <= row["added"]]
+    return {
+        "market": h.market, "currency": h.currency, "price": q["price"], "prev_close": q["prev_close"], "price_date": q.get("as_of"), "spark": q.get("spark") or [],
+        "day_change_pct": (q["price"] / q["prev_close"] - 1) * 100 if q.get("prev_close") else None,
+        "since_added_pct": 0.0 if row["added"] >= (q.get("as_of") or "") or not before else (q["price"] / before[-1] - 1) * 100,
+        **{k: q.get(k) for k in ("change_1m_pct", "change_ytd_pct", "change_1y_pct", "high_52w", "low_52w")},
+    }
 
 
 def since_added(chart: dict | None, price: float | None, added: str) -> float | None:

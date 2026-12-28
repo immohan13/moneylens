@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { RangeBar } from "@/components/Charts";
 import { PriceChart } from "@/components/PriceChart";
@@ -18,24 +19,67 @@ const TITLE = { Currency: "Currency", US: "US", India: "India", Commodities: "Go
 const price = (m: Market, v: number) =>
   `${SIGN[m.unit]}${v.toLocaleString(m.group === "India" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** One-line prices above the tabs, like Google Finance. Choosing one opens its chart. */
+/** The day so far as a small filled line, against a dotted line at the previous close. */
+function MiniChart({ m }: { m: Market }) {
+  const day = m.intraday;
+  const values = day?.values ?? m.five?.values ?? m.values.slice(-22);
+  const base = day ? m.prev_close : values[0];
+  const [low, high] = [Math.min(...values, base), Math.max(...values, base)];
+  // While the market is open, the line stops where the day has got to.
+  const minutes = (t: string) => Date.parse(t) / 60_000;
+  const part = day?.until ? Math.min(1, (minutes(day.times[day.times.length - 1]) - minutes(day.times[0])) / (minutes(day.until) - minutes(day.times[0]))) : 1;
+  const x = (i: number) => (i / (values.length - 1)) * 100 * part;
+  const y = (v: number) => 4 + (1 - (v - low) / (high - low || 1)) * 32;
+  const line = values.map((v, i) => `${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
+  const color = m.day_pct >= 0 ? "var(--up)" : "var(--down)";
+  const last = values.length - 1;
+  return (
+    <span className="relative mt-2 block h-10" aria-hidden>
+      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="block size-full">
+        <polygon points={`0,40 ${line} ${x(last).toFixed(2)},40`} fill={color} fillOpacity={0.16} />
+        <line x1="0" x2="100" y1={y(base)} y2={y(base)} stroke="var(--muted)" strokeDasharray="1.5 3" vectorEffect="non-scaling-stroke" />
+        <polyline points={line} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <span className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ background: color, left: `min(${x(last)}%, 100% - 3px)`, top: `${(y(values[last]) / 40) * 100}%` }} />
+    </span>
+  );
+}
+
+/** Small cards above the tabs, like Google Finance. Choosing one opens its chart. */
 export function MarketStrip({ markets, onSelect }: { markets: Market[]; onSelect: (id: string) => void }) {
   return (
-    <section aria-label="Market prices" className="mb-5 flex overflow-x-auto rounded-2xl border border-line bg-card shadow-sm">
-      {markets.filter((m) => m.group !== "Currency").map((m) => ( // the header already shows the exchange rate
-        <button
-          key={m.id}
-          onClick={() => onSelect(m.id)}
-          title={`Open the ${m.name} chart`}
-          className="min-w-[132px] flex-1 cursor-pointer border-0 border-r border-solid border-line bg-transparent px-4 py-2.5 text-left font-[inherit] text-fg last:border-r-0 hover:bg-chip"
-        >
-          <span className="block text-xs font-semibold whitespace-nowrap">{m.name}</span>
-          <span className="num block text-[15px] font-bold whitespace-nowrap">{price(m, m.price)}</span>
-          <span className="num block text-xs whitespace-nowrap">
-            <span className={`font-semibold ${tone(m.day_pct)}`}>{pct(m.day_pct)}</span> <span className="text-muted">{show(m.as_of, { month: "short", day: "numeric" })}</span>
-          </span>
-        </button>
-      ))}
+    <section aria-label="Market prices" className="-mt-1 mb-5 flex gap-3 overflow-x-auto pt-1 pb-1">
+      {markets.filter((m) => m.group !== "Currency").map((m) => { // the header already shows the exchange rate
+        const up = m.day_pct >= 0;
+        const Arrow = up ? ArrowUp : ArrowDown;
+        const day = m.price - m.prev_close;
+        return (
+          <button
+            key={m.id}
+            onClick={() => onSelect(m.id)}
+            title={`Open the ${m.name} chart`}
+            className="min-w-[138px] flex-1 cursor-pointer overflow-hidden rounded-2xl border border-solid border-line bg-card p-0 text-left font-[inherit] text-fg shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <span className="block px-3.5 pt-3">
+              <span className="block truncate text-sm font-semibold">{m.name}</span>
+              <span className="num mt-0.5 block text-[13px]">{price(m, m.price)}</span>
+              <span className="num block text-xs whitespace-nowrap text-muted">
+                ({up ? "+" : "-"}
+                {price(m, Math.abs(day))}) · {show(m.as_of, { month: "short", day: "numeric" })}
+              </span>
+              <span className={`num mt-1.5 flex items-center gap-1.5 text-[15px] font-semibold ${tone(m.day_pct)}`}>
+                {pct(m.day_pct)}
+                {m.day_pct !== 0 && (
+                  <span className="grid size-4 place-items-center rounded-full" style={{ background: up ? "var(--up)" : "var(--down)", color: "var(--card)" }} aria-hidden>
+                    <Arrow size={11} strokeWidth={3.5} />
+                  </span>
+                )}
+              </span>
+            </span>
+            <MiniChart m={m} />
+          </button>
+        );
+      })}
     </section>
   );
 }
@@ -114,7 +158,7 @@ export function MarketsView({ markets, focus }: { markets: Market[]; focus: { id
           <RangeButtons label="Period for all charts" range={all.range} ranges={RANGES} onRange={(range) => setAll({ range })} />
         </div>
       </div>
-      {(["Currency", "US", "India", "Commodities"] as const).map((group) => {
+      {(["US", "India", "Commodities", "Currency"] as const).map((group) => {
         const list = markets.filter((m) => m.group === group);
         return (
           list.length > 0 && (
