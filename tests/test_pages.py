@@ -8,7 +8,7 @@ import pytest
 from offline import TABS
 
 PERIODS = ("1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX")
-ALL_TABS = ["Markets", "All", *TABS, "CDs", "Home", "Net worth"]
+ALL_TABS = ["Markets", "Watchlist", "All", *TABS, "CDs", "Home", "Net worth"]
 
 
 def dollars(text: str) -> float:
@@ -362,6 +362,51 @@ def test_an_open_page_updates_itself_and_says_when(app, monkeypatch):
     page.clock.run_for(11 * 60_000)
     settle()
     assert len(asked) == 4
+
+
+def test_watchlist_add_open_and_remove(app, monkeypatch):
+    from pipeline import serve
+
+    hit = {"symbol": "PEP", "exchange": "US", "name": "PepsiCo, Inc.", "type": "EQUITY"}
+    monkeypatch.setattr(serve.manage, "search", lambda q: [hit])
+    monkeypatch.setattr(serve, "_quick_quote", lambda symbol, exchange: {"price": 55.5})
+    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: site.job.update(state="running") or True)
+    page = app.open(tab="Watchlist")
+    rows = page.locator("tbody tr")
+    assert rows.count() == 2 and "$121.00" in rows.first.inner_text() and "+10.00%" in rows.first.inner_text()
+    assert "You own this" in rows.nth(1).inner_text() and "You own this" not in rows.first.inner_text()
+
+    page.get_by_label("Add a stock to your watchlist").fill("pepsi")
+    page.get_by_role("button", name="PepsiCo").click()
+    row = page.locator("tbody tr", has_text="PEP")
+    row.get_by_text("Getting its prices").wait_for()
+    assert "$55.50" in row.inner_text()  # a price right away
+    data = json.loads(json.dumps(app.data))
+    data["watchlist"].append({**data["watchlist"][0], "id": "US-PEP", "symbol": "PEP", "name": hit["name"], "price": 56.0, "prev_close": 50.0, "day_change_pct": 12.0})
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    serve.MAIN.job["state"] = "done"
+    row.get_by_text("+12.00%").wait_for()
+
+    page.get_by_label("Add a stock to your watchlist").fill("pepsi")
+    page.get_by_role("button", name="PepsiCo").click()
+    page.get_by_role("alert").filter(has_text="already on your watchlist").wait_for()
+    page.locator("th", has_text="Day change").click()
+    assert "PEP" in rows.first.inner_text()
+    page.get_by_label("Remove PEP from your watchlist").click()
+    row.wait_for(state="detached")
+    page.reload()
+    page.locator("tbody tr").first.wait_for()
+    page.wait_for_timeout(300)
+    assert page.locator("tbody tr", has_text="PEP").count() == 0  # even though the data still has it
+    app.problems[:] = [p for p in app.problems if "400" not in p]  # the browser logs the refused duplicate
+
+    page.locator("tbody tr", has_text="AMZN").click()
+    page.wait_for_url("**/company/**")
+    page.get_by_role("heading", name="On your watchlist").wait_for()
+    text = page.locator("main").inner_text()
+    assert "You don't own this stock" in text and "Your position" not in text and page.locator(".chart-panel").count() == 1
+    page.get_by_role("link", name="Portfolio").click()
+    page.get_by_role("heading", name="Watchlist").wait_for()
 
 
 def test_reloading_stays_on_the_same_tab(app):

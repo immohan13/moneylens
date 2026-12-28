@@ -23,3 +23,5 @@ accounts.json
 accounts.json.tmp
 users/
 dividends.csv
+watchlist.csv
+watchlist.csv.tmp

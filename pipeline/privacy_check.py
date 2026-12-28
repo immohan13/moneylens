@@ -24,7 +24,7 @@ import sys
 from .config import ROOT
 
 PRIVATE_PATHS = re.compile(
-    r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
+    r"(^|/)(holdings\.csv|transactions\.csv|dividends\.csv|watchlist\.csv|personal\.yaml|taste\.yaml|portfolios\.json|accounts\.json(\.tmp)?|\.env)$"
     r"|^web/public/data/|^web/out(-demo|-test)?/|^\.cache/|^users/"
     # Broker exports, statements, keys and screenshots. Images are allowed only if the path says they show the demo.
     r"|^(?!.*\.example\.csv$).*\.(csv|xlsx?|pdf|ofx|qfx|pem|key|pfx)$"
@@ -46,7 +46,7 @@ PII = {
     "brokerage account number": r"\b[XYZ](?!12345678)\d{8}\b",
     "Windows user folder": r"(?i)\b[A-Z]:[\\/]+Users[\\/]+(?!you\b|name\b|public\b)\w+",
 }
-EXAMPLES = ["holdings.example.csv", "transactions.example.csv", "personal.example.yaml", "taste.example.yaml"]
+EXAMPLES = ["holdings.example.csv", "watchlist.example.csv", "transactions.example.csv", "personal.example.yaml", "taste.example.yaml"]
 # Too generic to flag on their own (column names, exchanges, asset kinds).
 COMMON = {
     "usa", "us", "nse", "bse", "fund", "cash", "gold", "commodity", "stock", "etf", "buy", "sell", "untracked",
@@ -71,7 +71,7 @@ def private_terms(root=ROOT) -> set[str]:
         if len(v) >= 3 and v.lower() not in COMMON and re.search(r"[A-Za-z0-9]{3}", v):
             terms.add(v)
 
-    for name, cols in (("holdings.csv", ("portfolio", "symbol", "name", "yf_symbol")), ("transactions.csv", ("Portfolio", "Asset Name", "Ticker"))):
+    for name, cols in (("holdings.csv", ("portfolio", "symbol", "name", "yf_symbol")), ("transactions.csv", ("Portfolio", "Asset Name", "Ticker")), ("watchlist.csv", ("symbol", "name"))):
         p = root / name
         if p.exists():
             with p.open(encoding="utf-8-sig", newline="") as f:

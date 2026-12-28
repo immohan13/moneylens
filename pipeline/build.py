@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
-from . import bse, dividends, extract, history, markets, networth, prices, ranges, returns, sec
+from . import bse, dividends, extract, history, markets, networth, prices, ranges, returns, sec, watchlist
 from .config import HOLDINGS_FILE, HOME, OUT, TRANSACTIONS_FILE, write_json
 from .holdings import Holding, load_all
 from .insights import LLM, ai_priority, company_insight, portfolio_digest, write_insights
@@ -179,12 +179,17 @@ def main(argv: list[str] | None = None) -> int:
     keep_ai = args.no_ai or args.ai_new is not None
     log.info("%d holdings, AI: %s", len(holdings), f"{writer.label}, for new results at the end" if writer else llm.label)
 
-    quotes, usd_inr = fetch_quotes(holdings)
+    watched = watchlist.load(HOME)
+    owned = {h.id for h in holdings}
+    followed = [h for h in map(watchlist.holding, watched) if h.id not in owned]  # the rest are handled as holdings
+
+    quotes, usd_inr = fetch_quotes(holdings + followed)
     warnings += prices.fill_from_last_time(quotes, holdings, _last_quote) + prices.behind(quotes, holdings)
+    prices.fill_from_last_time(quotes, followed, _last_quote)
     securities: dict[str, list[Holding]] = {}
     for h in holdings:
         securities.setdefault(h.id, []).append(h)
-    log.info("prices: %d/%d securities, USD/INR %.2f", len(quotes), len(securities), usd_inr)
+    log.info("prices: %d/%d securities, USD/INR %.2f", len(quotes), len(owned) + len(followed), usd_inr)
 
     metrics = {h.key: position_metrics(h, quotes.get(h.id), usd_inr) for h in holdings}
     totals: dict[str, float] = {}
@@ -232,6 +237,11 @@ def main(argv: list[str] | None = None) -> int:
             portfolio_returns[p]["change_1y_proxy"] = ", ".join(proxies)
     portfolio_returns["All"]["change_1y_pct"], portfolio_returns["All"]["change_1y_coverage"] = one_year(list(pairs.values()))
 
+    everything = {**securities, **{h.id: [h] for h in followed}}
+    for h in followed:
+        m = position_metrics(h, quotes.get(h.id), usd_inr)
+        combined[h.id] = {**combine([h], [m], 0), **returns.summarize([], today), "change_1y_pct": (quotes.get(h.id) or {}).get("change_1y_pct")}
+
     only = {s.upper() for s in args.only} if args.only else None
     companies_dir = OUT / "companies"
     companies_dir.mkdir(parents=True, exist_ok=True)
@@ -239,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     recent = (datetime.now(timezone.utc) - timedelta(days=21)).strftime("%Y-%m-%d")
 
     results: dict[str, dict] = {}
-    todo = [hs[0] for hs in securities.values() if not only or hs[0].symbol.upper() in only]
+    todo = [hs[0] for hs in everything.values() if not only or hs[0].symbol.upper() in only]
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futs = {pool.submit(process, h, quotes.get(h.id), combined[h.id], taste, llm, not args.no_docs): h for h in todo}
         for fut in as_completed(futs):
@@ -254,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     if writer and not args.no_docs:
         waiting = []
         for sid, r in results.items():
-            h = securities[sid][0]
+            h = everything[sid][0]
             rank = ai_priority(h.asset_type, _saved(sid).get("insight"), r["docs"], writer.labels)
             if rank is not None:
                 company = {"id": sid, "name": h.name, "symbol": h.symbol, "exchange": h.exchange, "context": combined[sid]}
@@ -263,11 +273,12 @@ def main(argv: list[str] | None = None) -> int:
         written = write_insights(writer, taste, [(c, r) for _, _, c, r in waiting], args.ai_new, today.isoformat())
 
     current_usd = {h.key: metrics[h.key]["value_usd"] or 0.0 for h in holdings}
-    chart_ranges, price_charts, chart_warnings = ranges.build(holdings, quotes, current_usd)
+    chart_ranges, price_charts, chart_warnings = ranges.build(holdings, quotes, current_usd, followed)
     warnings += chart_warnings
 
-    rows, security_rows = [], []
-    for sid, hs in securities.items():
+    rows, security_rows, researched = [], [], {}
+    since = {r["id"]: r["added"] for r in watched}
+    for sid, hs in everything.items():
         h0, q = hs[0], quotes.get(sid)
         path = companies_dir / f"{sid}.json"
         if sid in results:
@@ -291,11 +302,11 @@ def main(argv: list[str] | None = None) -> int:
         positions = [
             {"portfolio": h.portfolio, "quantity": h.quantity, "first_buy": h.first_buy, "last_trade": h.last_trade, "cost_source": h.source,
              "realized_usd": h.realized if h.currency == "USD" else None, **metrics[h.key]}
-            for h in hs
+            for h in hs if sid in owned
         ]
         first_buys = [h.first_buy for h in hs if h.first_buy]
         detail = security | combined[sid] | {
-            "first_buy": min(first_buys) if first_buys else None, "positions": positions, "quote": q, "chart": price_charts.get(sid), "chart_proxy": h0.proxy if h0.proxy and not h0.yf_symbol else None,
+            "first_buy": min(first_buys) if first_buys else None, "positions": positions, "watching": since.get(sid), "quote": q, "chart": price_charts.get(sid), "chart_proxy": h0.proxy if h0.proxy and not h0.yf_symbol else None,
             "lots": sorted(({**lot, "portfolio": h.portfolio} for h in hs for lot in h.lots), key=lambda lot: lot["date"]),
             "generated_at": now, "documents": r["docs"], "filings": r["filings"], "news": r["news"],
             "insight": r["insight"], "notes": r["notes"], "errors": r["errors"],
@@ -311,12 +322,15 @@ def main(argv: list[str] | None = None) -> int:
             "new_insider": [{"date": f["date"], "title": f["title"]} for f in r["filings"] if f["kind"] == "insider" and f["date"] >= recent],
             "sec_return": {k: combined[sid].get(k) for k in ("xirr_pct", "holding_days", "xirr_approx", "change_1y_pct", "change_1y_proxy")},
         }
-        security_rows.append(security | combined[sid] | research)
+        researched[sid] = security | combined[sid] | research
+        if sid not in owned:
+            continue
+        security_rows.append(researched[sid])
         for h, pos in zip(hs, positions):
             rows.append(security | {"key": h.key} | pos | research)
 
     for stale in companies_dir.glob("*.json"):
-        if stale.stem not in securities:
+        if stale.stem not in everything:
             stale.unlink()
 
     saved = OUT / "portfolio.json"
@@ -344,10 +358,16 @@ def main(argv: list[str] | None = None) -> int:
         "portfolio_returns": portfolio_returns,
         "networth": networth.build(),
         "dividends": dividends.summarize(holdings, dividends.fetch_per_share(holdings), dividends.load_recorded(), flows, usd_inr, today),
-        "value_history": history.value_history(holdings, quotes, prices.FX_HISTORY, current_usd),
+        "value_history": history.value_history(holdings, {i: q for i, q in quotes.items() if i in owned}, prices.FX_HISTORY, current_usd),
         "chart_ranges": chart_ranges,
         "balance_history": history.balance_history(holdings, quotes),
         "markets": market_rows,
+        "watchlist": [
+            {k: researched[r["id"]].get(k) for k in ("id", "symbol", "name", "exchange", "market", "currency", "price", "prev_close", "price_date", "price_late", "day_change_pct", "change_1y_pct", "spark", "insight", "latest_doc")}
+            | {k: (quotes.get(r["id"]) or {}).get(k) for k in ("change_1m_pct", "change_ytd_pct", "high_52w", "low_52w")}
+            | {"added": r["added"], "owned": r["id"] in owned, "since_added_pct": watchlist.since_added(price_charts.get(r["id"]), researched[r["id"]].get("price"), r["added"])}
+            for r in watched
+        ],
         "holdings": rows,
     }
     write_json(OUT / "portfolio.json", portfolio)

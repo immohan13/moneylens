@@ -20,7 +20,7 @@ from .config import ROOT
 BASE_PATH = "/demo"
 DEMO = ROOT / ".cache" / "demo"
 HOME, SITE, DATA = DEMO / "home", DEMO / "site", DEMO / "data"
-SAMPLES = ("holdings", "transactions", "personal", "taste")
+SAMPLES = ("holdings", "watchlist", "transactions", "personal", "taste")
 
 
 def seed(home: Path = HOME, reset: bool = False) -> None:

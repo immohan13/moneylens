@@ -130,6 +130,18 @@ def test_edits_and_refreshes_stay_with_the_person_who_made_them(server):
     assert other("/data/portfolio.json").text == "other's own" and owner("/data/portfolio.json").text == SECRET
 
 
+def test_watchlists_are_private(server, monkeypatch):
+    monkeypatch.setattr(serve, "_quick_quote", lambda symbol, exchange: {"price": 5.0})
+    owner, other, stranger = server.browser().sign_up("owner@example.com"), server.browser().sign_up("other@example.com"), server.browser()
+    r = owner("/api/watchlist", {"add": {"symbol": "AMZN", "exchange": "US", "name": SECRET}}).json()
+    assert [s["id"] for s in r["stocks"]] == ["US-AMZN"] and r["quote"] == {"price": 5.0} and server.started[-1] is serve.MAIN
+    assert owner("/api/watchlist").json()["stocks"][0]["name"] == SECRET and (server.home / "watchlist.csv").exists()
+    assert other("/api/watchlist").json() == {"stocks": []}
+    assert other("/api/watchlist", {"remove": "US-AMZN"}).status == 400
+    assert stranger("/api/watchlist").status == 401 and stranger("/api/watchlist", {"remove": "US-AMZN"}).status == 401
+    assert owner("/api/watchlist", {"remove": "US-AMZN"}).json() == {"stocks": [], "quote": None}
+
+
 def test_opening_a_page_fetches_prices_only_when_they_are_old(server):
     owner, stranger = server.browser().sign_up("owner@example.com"), server.browser()
     data = server.web / "data" / "portfolio.json"

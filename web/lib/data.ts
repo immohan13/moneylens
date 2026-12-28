@@ -169,6 +169,17 @@ export type Market = PriceHistory & {
   inr_10g?: number;
 };
 
+/** A stock on the watchlist, with nothing about owning it except whether you do. */
+export type Watched = Pick<Row, "id" | "symbol" | "name" | "exchange" | "market" | "currency" | "price" | "prev_close" | "price_date" | "price_late" | "day_change_pct" | "change_1y_pct" | "spark" | "insight" | "latest_doc"> & {
+  change_1m_pct: number | null;
+  change_ytd_pct: number | null;
+  high_52w: number | null;
+  low_52w: number | null;
+  added: string;
+  owned: boolean;
+  since_added_pct: number | null;
+};
+
 export type Portfolio = {
   generated_at: string;
   usd_inr: number;
@@ -181,6 +192,7 @@ export type Portfolio = {
   portfolio_returns?: Record<string, Return>;
   holdings: Row[];
   markets?: Market[];
+  watchlist?: Watched[];
   networth?: NetWorth | null;
   dividends?: Record<string, Dividends>;
   value_history?: Record<string, { date: string; value: number }[]>;
@@ -209,6 +221,8 @@ export type Position = Pick<
 export type Company = Omit<Row, "key" | "portfolio" | "last_trade" | "cost_source" | "realized_usd" | "spark" | "insight" | "latest_doc" | "news_count" | "new_docs" | "new_insider" | "sec_return"> & {
   positions: Position[];
   quote: { price: number; prev_close: number; high_52w?: number; low_52w?: number; change_1m_pct?: number; change_ytd_pct?: number; spark: number[]; as_of?: string } | null;
+  /** The day it was added to the watchlist. */
+  watching?: string | null;
   chart?: PriceHistory | null;
   /** The public fund past prices are estimated from, if this one has no public price. */
   chart_proxy?: string | null;

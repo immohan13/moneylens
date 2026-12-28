@@ -70,7 +70,7 @@ function CompanyView() {
           <h1>
             {c.name} <span className="muted">· {c.symbol} · {c.exchange}</span>
           </h1>
-          <div className="muted small">{c.positions.map((p) => p.portfolio).join(" · ")} · prices updated {updatedAt(c.generated_at)}{prices === "updating" && " · getting the latest…"}{prices === "failed" && " · couldn't get newer ones"}</div>
+          <div className="muted small">{c.positions.length ? c.positions.map((p) => p.portfolio).join(" · ") : "Watchlist"} · prices updated {updatedAt(c.generated_at)}{prices === "updating" && " · getting the latest…"}{prices === "failed" && " · couldn't get newer ones"}</div>
         </div>
       </div>
 
@@ -155,6 +155,12 @@ function CompanyView() {
         </div>
 
         <div>
+          {c.positions.length === 0 ? (
+            <div className="card">
+              <h2>On your watchlist</h2>
+              <p className="muted" style={{ margin: 0 }}>{c.watching ? `Added ${shortDate(c.watching)}. ` : ""}You don&apos;t own this stock, so it isn&apos;t part of your totals.</p>
+            </div>
+          ) : (
           <div className="card">
             <h2>{c.positions.length > 1 ? `Your position (${c.positions.length} portfolios)` : "Your position"}</h2>
             <dl className="kv">
@@ -224,6 +230,7 @@ function CompanyView() {
               </details>
             )}
           </div>
+          )}
 
           <div className="card">
             <h2>Latest news</h2>

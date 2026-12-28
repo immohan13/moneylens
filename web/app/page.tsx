@@ -8,6 +8,7 @@ import { Donut, type Slice } from "@/components/Donut";
 import { Heatmap } from "@/components/Heatmap";
 import { Hero, StatRow } from "@/components/Hero";
 import { MARKETS_TAB, MarketStrip, MarketsView } from "@/components/Markets";
+import { WATCHLIST_TAB, WatchlistView } from "@/components/Watchlist";
 import { Welcome } from "@/components/Welcome";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BalanceChart, type BalancePoint, ValueChart } from "@/components/ValueChart";
@@ -54,6 +55,7 @@ const TAB_KEY = `tab${process.env.NEXT_PUBLIC_BASE_PATH || ""}`;
 
 const tabsOf = (d: Portfolio) => [
   ...(d.markets?.length ? [MARKETS_TAB] : []),
+  WATCHLIST_TAB,
   "All",
   ...d.portfolios,
   ...(d.networth?.deposits?.length ? [CD_TAB] : []),
@@ -224,6 +226,8 @@ export default function Home() {
 
       {markets.length > 0 && tab === MARKETS_TAB ? (
         <MarketsView markets={markets} focus={market} />
+      ) : tab === WATCHLIST_TAB ? (
+        <WatchlistView stocks={data.watchlist ?? []} onData={() => loadPortfolio().then(setData).catch(() => {})} />
       ) : nw && tab === HOME_TAB ? (
         <HomeView nw={nw} />
       ) : nw?.deposits?.length && tab === CD_TAB ? (

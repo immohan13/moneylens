@@ -1,5 +1,6 @@
 """The whole pipeline on a made-up household (tests/offline.py), checked against answers worked out by hand."""
 
+import json
 import subprocess
 import sys
 
@@ -119,6 +120,19 @@ def test_markets(world, rows):
     assert m["usdinr"]["price"] == world.data["usd_inr"]
     assert m["gold"]["price"] == rows["Gold", "GOLD"]["price"] and m["gold"]["inr_10g"] == round(3000 / 31.1034768 * 10 * FX)
     assert sum(p["value"] for p in world.data["value_history"]["All"][-1:]) == pytest.approx(sum(h["value_usd"] for h in rows.values()), abs=0.01)
+
+
+def test_watched_stocks_have_prices_but_never_count_as_yours(world, rows):
+    watched = {w["symbol"]: w for w in world.data["watchlist"]}
+    assert list(watched) == ["AMZN", "AAPL"]
+    amzn = watched["AMZN"]
+    assert (amzn["price"], amzn["owned"], amzn["since_added_pct"]) == (121, False, 0) and amzn["day_change_pct"] == pytest.approx(10)
+    assert watched["AAPL"]["owned"] and watched["AAPL"]["price"] == rows["US Stocks", "AAPL"]["price"]
+    assert watched["AAPL"]["since_added_pct"] == pytest.approx(100)  # flat at 100 until a year ago
+    assert not any(h["symbol"] == "AMZN" for h in world.data["holdings"]) and "" not in world.data["portfolios"]
+    assert "" not in world.data["chart_ranges"]["value"] and "AMZN" not in str(world.data["digest"])
+    page = json.loads((world.out / "companies" / "US-AMZN.json").read_text(encoding="utf-8"))
+    assert page["positions"] == [] and page["watching"] and page["chart"]["values"][-1] == 121
 
 
 def test_exchange_rate_changes(world):

@@ -20,6 +20,7 @@ def ago(days: int) -> str:
 MARKET = {
     "AAPL": (100, 198, 200),
     "MSFT": (500, 404, 400),
+    "AMZN": (100, 110, 121),
     "RELIANCE.NS": (2000, 2475, 2500),
     "INFY.NS": (None, None, 1500),
     "GC=F": (2000, 2970, 3000),
@@ -53,6 +54,7 @@ US Stocks,Apple Inc,NASDAQ:AAPL,SELL,{ago(200)},10,150,1500,USD
 Retirement,Target Date 2050 Trust,FUND:PLAN-2050,BUY,{ago(300)},100,40,4000,USD
 Retirement,Target Date 2050 Trust,FUND:PLAN-2050,BUY,{ago(100)},10,45,450,USD
 """,
+    "watchlist.csv": f"symbol,exchange,name,added\nAMZN,US,Amazon.com Inc,{TODAY}\nAAPL,US,Apple Inc,{ago(500)}\n",
     "dividends.csv": f"Portfolio,Symbol,Date,Amount (USD),Withheld (USD)\nUS Stocks,AAPL,{ago(30)},40,6\n",
     "portfolios.json": json.dumps(TABS),
     "personal.yaml": f"""home:

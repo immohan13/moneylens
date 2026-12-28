@@ -225,6 +225,16 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
             if m["id"] == "gold" and expected.get(k, {}).get("yf_symbol") == "GC=F" and not h.get("price_late"):
                 r.near(h["price"], m["price"], f"{k[0]}/{k[2]} vs the Markets tab")
 
+    # Watched stocks: right day change, and the same price as your holding if you own it.
+    listed_ids = [w["id"] for w in data.get("watchlist") or []]
+    r.ok(len(listed_ids) == len(set(listed_ids)), "a stock is on the watchlist twice")
+    for w in data.get("watchlist") or []:
+        if w.get("price") and w.get("prev_close"):
+            r.near(w["day_change_pct"], (w["price"] / w["prev_close"] - 1) * 100, f"watchlist {w['symbol']} day change", 0.01)
+        for h in data["holdings"]:
+            if h.get("id") == w["id"]:
+                r.near(w["price"], h["price"], f"watchlist {w['symbol']} vs your holding", 0.0001)
+
     _check_net_worth(r, data.get("networth"), personal, today)
     return r
 

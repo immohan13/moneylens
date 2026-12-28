@@ -270,17 +270,21 @@ def one_day(holdings: list[Holding], quotes: dict[str, dict], bars: dict[str, pd
     return out
 
 
-def build(holdings: list[Holding], quotes: dict[str, dict], current_usd: dict[str, float]) -> tuple[dict, dict[str, dict], list[str]]:
-    """({"value": {tab: {range: points}}, "balance": ..., "coverage": ..., "until": ...}, {holding id: price chart}, warnings)."""
-    symbols = sorted({s for h in holdings for s in (h.yf_symbol or h.proxy,) if s} | {"INR=X"})
+def build(holdings: list[Holding], quotes: dict[str, dict], current_usd: dict[str, float], followed: list[Holding] = ()) -> tuple[dict, dict[str, dict], list[str]]:
+    """({"value": {tab: {range: points}}, "balance": ..., "coverage": ..., "until": ...}, {holding id: price chart}, warnings).
+
+    `followed` are stocks that aren't owned: they get a price chart and nothing else."""
+    priced = [*holdings, *followed]
+    symbols = sorted({s for h in priced for s in (h.yf_symbol or h.proxy,) if s} | {"INR=X"})
     out, companies, warnings = {"value": {}, "balance": {}, "coverage": {}, "until": {}}, {}, []
     daily, close, volume = {}, pd.DataFrame(), pd.DataFrame()
-    bars = prices.intraday(sorted({quotes[h.id].get("contract") or h.yf_symbol for h in holdings if h.yf_symbol and h.id in quotes}))
+    bars = prices.intraday(sorted({quotes[h.id].get("contract") or h.yf_symbol for h in priced if h.yf_symbol and h.id in quotes}))
     try:
         df = yf.download(symbols, period="max", interval="1d", auto_adjust=False, progress=False, threads=True)
         close, volume = prices.join_demergers(df["Close"], holdings), df["Volume"]
-        daily = _daily(holdings, quotes, close, df["Adj Close"])
-        out["value"], out["balance"], out["coverage"] = long_ranges(holdings, daily, close, current_usd)
+        daily = _daily(priced, quotes, close, df["Adj Close"])
+        owned = {h.id for h in holdings}
+        out["value"], out["balance"], out["coverage"] = long_ranges(holdings, {i: s for i, s in daily.items() if i in owned}, close, current_usd)
     except Exception as e:  # noqa: BLE001
         log.warning("charts: %s", e)
         warnings.append("Charts: only some periods are available right now; the longer price history couldn't be read.")
@@ -289,13 +293,13 @@ def build(holdings: list[Holding], quotes: dict[str, dict], current_usd: dict[st
     if daily:
         for tab, points in five_days(holdings, quotes, bars, daily, close, current_usd).items():
             out["value"].setdefault(tab, {})["5D"] = points
-    for h in holdings:
+    for h in priced:
         q = quotes.get(h.id)
         if h.id in daily and h.id not in companies:
             stock = h.asset_type == "equity" and h.yf_symbol in volume
             companies[h.id] = price_chart(daily[h.id], volume[h.yf_symbol] if stock else None, bars.get(q.get("contract") or h.yf_symbol), TIMEZONES[h.hours], h.hours, q)
         end = until(h.hours, q["as_of"]) if q and q.get("as_of") else None
-        if end is not None:
+        if end is not None and h.portfolio:
             for tab in ("All", h.portfolio):
                 out["until"][tab] = max(out["until"].get(tab, ""), end.tz_convert("UTC").strftime("%Y-%m-%dT%H:%MZ"))
     return out, companies, warnings

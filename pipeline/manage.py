@@ -20,6 +20,7 @@ from .config import OUT, ROOT
 from .importer import HOLDINGS_HEADER, TXN_HEADER, VALID_PORTFOLIO
 
 LOCK = threading.Lock()
+RESERVED = {"all", "markets", "watchlist", "cds", "home", "net worth"}  # the app's own tabs
 EXCHANGES = {"US", "NSE", "BSE", "FUND", "COMMODITY", "CASH"}
 TICKER_PREFIX = {"US": "NYSE", "NSE": "NSE", "BSE": "BOM"}
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9.&\-_^=]{1,24}$")
@@ -113,9 +114,16 @@ def _check_name(name: str) -> str:
     return name
 
 
+def _check_new_name(name: str) -> str:
+    name = _check_name(name)
+    if name.lower() in RESERVED:
+        raise ManageError(f"{name!r} is the name of another tab; pick a different one")
+    return name
+
+
 def portfolio_create(name: str, root: Path = ROOT) -> None:
     p = _paths(root)
-    name = _check_name(name)
+    name = _check_new_name(name)
     _, holdings = _read_csv(p["holdings"], HOLDINGS_HEADER)
     _, txns = _read_csv(p["transactions"], TXN_HEADER)
     order = _order(p, holdings, txns)
@@ -126,7 +134,7 @@ def portfolio_create(name: str, root: Path = ROOT) -> None:
 
 def portfolio_rename(old: str, new: str, root: Path = ROOT) -> None:
     p = _paths(root)
-    new = _check_name(new)
+    new = _check_name(new) if new.strip() == old else _check_new_name(new)
     hcols, holdings = _read_csv(p["holdings"], HOLDINGS_HEADER)
     tcols, txns = _read_csv(p["transactions"], TXN_HEADER)
     order = _order(p, holdings, txns)

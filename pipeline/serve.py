@@ -16,6 +16,8 @@ API (localhost only; requests need the X-MoneyLens: 1 header):
   GET  /api/manage/state                                                               -> portfolios, holdings, transactions, personal
   GET  /api/manage/search?q=                                                           -> symbol search (US / NSE / BSE)
   POST /api/manage          {action, ...}                                              -> edit (see pipeline.manage.ACTIONS)
+  GET  /api/watchlist                                                                  -> the stocks on the watchlist
+  POST /api/watchlist       {add: {symbol, exchange, name}} or {remove: id}            -> change it; an added stock gets its data
   POST /api/refresh         {prices?}                                                  -> rebuild dashboard data; with prices, only
                                                                                           prices, and only if they're not fresh
   GET  /api/status                                                                     -> refresh progress
@@ -46,7 +48,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import demo, importer, kite, manage
+from . import demo, importer, kite, manage, prices, watchlist
 from .accounts import ACCOUNTS, SESSION_DAYS, AccountError
 from .config import OUT, ROOT, replace_file
 from .google_login import GOOGLE, GoogleError
@@ -149,7 +151,35 @@ def _start_refresh(site: Site, symbols: list[str], prices: bool = False) -> bool
     return True
 
 
+def _start_or_queue(site: Site, symbols: list[str]) -> None:
+    """Refresh these symbols now, or right after the refresh that's under way."""
+    with JOB_LOCK:
+        if site.job["state"] == "running":
+            site.job["queued"] = [*site.job.get("queued", []), *symbols]
+            return
+        waiting = list(site.job["pending"])
+    _start_refresh(site, list(dict.fromkeys([*waiting, *symbols])))
+
+
 def _refresh(site: Site, symbols: list[str]) -> None:
+    """Rebuild and publish, then again for anything that was added meanwhile. The job stays "running" until all is done."""
+    while True:
+        result = _rebuild(site, symbols)
+        with JOB_LOCK:
+            symbols = site.job.pop("queued", [])
+            if not symbols:
+                site.job.update(**result, finished=time.time())
+                return
+
+
+def _quick_quote(symbol: str, exchange: str) -> dict | None:
+    """A price to show right away, before the full refresh has run."""
+    yahoo = watchlist.holding({"symbol": symbol, "exchange": exchange, "name": symbol}).yf_symbol
+    q = prices.live_quotes([yahoo]).get(yahoo)
+    return {"price": q["price"], "price_date": q["date"]} if q else None
+
+
+def _rebuild(site: Site, symbols: list[str]) -> dict:
     """Rebuild data for the given symbols (prices for everything), then publish it to the served site."""
     # "--only" with no real symbol recomputes prices/metrics for all holdings and keeps existing research.
     cmd = [sys.executable, "-m", "pipeline.build", "--no-ai", "--only", *(symbols or ["__NONE__"])]
@@ -158,9 +188,9 @@ def _refresh(site: Site, symbols: list[str]) -> None:
         if proc.returncode != 0:
             raise RuntimeError((proc.stderr or proc.stdout)[-600:])
         _publish(site.out, _data_dir(site))
-        site.job.update(state="done", message="Dashboard updated.", finished=time.time())
+        return {"state": "done", "message": "Dashboard updated."}
     except Exception as e:  # noqa: BLE001
-        site.job.update(state="error", message=str(e)[-600:], finished=time.time())
+        return {"state": "error", "message": str(e)[-600:]}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -416,6 +446,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, {"ok": True})
             if path == "/api/manage/state":
                 return self._json(200, manage.state(site.home))
+            if path == "/api/watchlist":
+                return self._json(200, {"stocks": watchlist.load(site.home)})
             if path == "/api/manage/search":
                 q = urllib.parse.parse_qs(query).get("q", [""])[0]
                 return self._json(200, {"results": manage.search(q)})
@@ -474,6 +506,21 @@ class Handler(SimpleHTTPRequestHandler):
                     site.job["pending"].append(str(sym).upper())
                 site.job["dirty"] = True
             return self._json(200, {"ok": True, "state": manage.state(site.home)})
+
+        if route == "/api/watchlist":
+            quote = None
+            try:
+                with manage.LOCK:
+                    if isinstance(payload.get("add"), dict):
+                        added = watchlist.add(site.home, payload["add"])
+                    else:
+                        added = watchlist.remove(site.home, str(payload.get("remove") or ""))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            if added:
+                _start_or_queue(site, [added["symbol"]])
+                quote = _quick_quote(added["symbol"], added["exchange"])
+            return self._json(200, {"stocks": watchlist.load(site.home), "quote": quote})
 
         if route == "/api/refresh" and payload.get("prices"):
             age = _prices_age(site)
