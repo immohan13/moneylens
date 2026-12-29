@@ -140,6 +140,20 @@ def _live(symbols):
     return {s: {"date": day, "price": float(MARKET[s][2]), "prev_close": float(MARKET[s][1] or MARKET[s][2])} for s in symbols}
 
 
+def _feed():
+    """The shared market feed: two companies this household owns or watches, one it doesn't, and one filing."""
+    from datetime import datetime, timezone
+
+    from pipeline import config
+
+    now = datetime.now(timezone.utc)
+    known = {"AAPL": ("Apple", True, True), "AMZN": ("Amazon", True, True), "PEP": ("PepsiCo", False, True), "XOM": ("Exxon Mobil", True, False)}
+    config.cache_put("feed", "companies", {t: {"name": n, "sp500": s, "nasdaq100": q, "cik": 1} for t, (n, s, q) in known.items()})
+    rows = [("Apple opens a store", ["AAPL"], "news"), ("Amazon and Apple agree", ["AMZN", "AAPL"], "news"), ("PepsiCo raises prices", ["PEP"], "news"), ("Exxon Mobil filing: Results of Operations", ["XOM"], "filing")]
+    items = [{"title": t, "url": f"https://example.com/{i}", "source": "example.com", "published": (now - timedelta(hours=i + 1)).isoformat(), "tickers": k, "kind": kind} for i, (t, k, kind) in enumerate(rows)]
+    return {"updated": now.isoformat(), "items": items}
+
+
 def main(home: str, out: str, cache: str) -> int:
     os.environ.update(MONEYLENS_HOME=home, MONEYLENS_OUT=out)
     from pipeline import config
@@ -158,6 +172,7 @@ def main(home: str, out: str, cache: str) -> int:
     prices.live_quotes = _live
     prices._bse_session = lambda holdings: ""
     prices.nse.quotes = lambda symbols: {}
+    build.feed.market = _feed
     build.find_documents = lambda h: ([], [], [])
     build.fetch_news = lambda h: []
     return build.main(["--no-docs", "--no-ai"])

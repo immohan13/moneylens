@@ -241,7 +241,7 @@ def check(data: dict, holdings: list[dict], txns: list[dict], personal: dict | N
 
 def _check_net_worth(r: Report, nw: dict | None, personal: dict | None, today: date) -> None:
     if not personal:
-        r.ok(not nw, "net worth shown without personal.yaml")
+        r.ok(not nw or not (nw["assets"] or nw["liabilities"]), "net worth shown without personal.yaml")
         return
     home, loans, assets = personal.get("home"), personal.get("loans") or [], 0.0
     for key, items in (("loans", loans), ("vehicles", personal.get("vehicles") or []), ("deposits", personal.get("deposits") or [])):

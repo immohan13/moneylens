@@ -138,10 +138,13 @@ def contracts_behind(series: dict[str, pd.Series]) -> dict[str, tuple[str, float
     out = {}
     for s, c in series.items():
         day, before = c.index[-1], c.index[-2]
-        for n in names[s]:
-            if n in close and {day, before} <= set(close.index) and abs(close[n][day] - c.iloc[-1]) < 0.005 and close[n][before] > 0:
-                out[s] = (n, float(close[n][before]))
-                break
+        if not {day, before} <= set(close.index):
+            continue
+        # The nearest price, not an equal one: while it trades, it moves between this download and the one before.
+        gaps = {n: abs(close[n][day] / c.iloc[-1] - 1) for n in names[s] if n in close and close[n][day] > 0 and close[n][before] > 0}
+        nearest = min(gaps, key=gaps.get, default=None)
+        if nearest and gaps[nearest] < 0.005:
+            out[s] = (nearest, float(close[nearest][before]))
     return out
 
 
@@ -187,6 +190,8 @@ def join_demergers(close: pd.DataFrame, holdings: list[Holding]) -> pd.DataFrame
 
 def intraday(symbols: list[str]) -> dict[str, pd.DataFrame]:
     """5-minute opens, closes and volumes of the last few sessions, by symbol, in UTC."""
+    if not symbols:
+        return {}
     try:
         df = yf.download(symbols, period="5d", interval="5m", auto_adjust=False, progress=False, threads=True)
         df.index = df.index.tz_convert("UTC")  # it comes in the first symbol's own time zone

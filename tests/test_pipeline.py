@@ -135,6 +135,21 @@ def test_watched_stocks_have_prices_but_never_count_as_yours(world, rows):
     assert page["positions"] == [] and page["watching"] and page["chart"]["values"][-1] == 121
 
 
+@pytest.mark.parametrize("what", ["nothing", "a home"])
+def test_someone_without_stocks_still_gets_a_dashboard(tmp_path, what):
+    import offline
+
+    home, out = tmp_path / "home", tmp_path / "out"
+    home.mkdir()
+    (home / "holdings.csv").write_text("portfolio,symbol,exchange,name,quantity,avg_cost,cost_basis_usd\n", encoding="utf-8")
+    (home / "personal.yaml").write_text(offline.FILES["personal.yaml"] if what == "a home" else "{}\n", encoding="utf-8")
+    run = subprocess.run([sys.executable, str(ROOT / "tests" / "offline.py"), str(home), str(out), str(tmp_path / "cache")], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    assert run.returncode == 0, run.stderr[-2000:]
+    data = json.loads((out / "portfolio.json").read_text(encoding="utf-8"))
+    assert data["holdings"] == [] and len(data["markets"]) == 8 and (out / "feed.json").exists()
+    assert (data["networth"]["assets"] > 0) == (what == "a home")
+
+
 def test_exchange_rate_changes(world):
     assert world.data["usd_inr"] == 90
     assert (world.data["usd_inr_change"]["day_pct"], world.data["usd_inr_change"]["year_pct"]) == (pytest.approx(0.5), pytest.approx(12.5))

@@ -26,7 +26,9 @@ from collections import deque
 from contextlib import closing
 from pathlib import Path
 
-from .config import ROOT
+import yaml
+
+from .config import ROOT, replace_file
 
 SESSION_DAYS = 30
 MIN_PASSWORD, MAX_PASSWORD = 10, 128
@@ -274,18 +276,36 @@ class Accounts:
 ACCOUNTS = Accounts(ROOT / "users")
 
 
+def publish(built: Path, target: Path) -> None:
+    """Copy generated data to where it's served from, file by file, so an open page never finds it missing or half-copied."""
+    names = {p.relative_to(built) for p in built.rglob("*.json")}
+    for name in sorted(names, key=lambda n: n.name == "portfolio.json"):  # the overview last
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        tmp = target / name.with_name(name.name + ".tmp")
+        shutil.copyfile(built / name, tmp)
+        replace_file(tmp, target / name)
+    for old in target.rglob("*.json"):
+        if old.relative_to(target) not in names:
+            old.unlink(missing_ok=True)
+
+
+def _has_something(home: Path) -> bool:
+    """Whether a person has added anything yet: a holding, a watched stock, or a home, loan, car or CD."""
+    rows = any(f.exists() and len(f.read_text(encoding="utf-8").split("\n", 2)) > 2 for f in (home / "holdings.csv", home / "transactions.csv", home / "watchlist.csv"))
+    personal = home / "personal.yaml"
+    return rows or (personal.exists() and any((yaml.safe_load(personal.read_text(encoding="utf-8")) or {}).get(k) for k in ("home", "loans", "vehicles", "deposits")))
+
+
 def refresh_others(accounts: Accounts, extra: list[str]) -> int:
     failed = 0
     for user in accounts.all():
-        holdings = accounts.home(user) / "holdings.csv"
-        if user["owner"] or not holdings.exists() or len(holdings.read_text(encoding="utf-8").splitlines()) < 2:
+        if user["owner"] or not _has_something(accounts.home(user)):
             continue
         run = subprocess.run([sys.executable, "-m", "pipeline.build", "--no-ai", *extra], cwd=ROOT, env=accounts.env(user), capture_output=True)
         if run.returncode:
             failed += 1
             continue
-        shutil.rmtree(accounts.data_dir(user), ignore_errors=True)
-        shutil.copytree(accounts.build_dir(user), accounts.data_dir(user))
+        publish(accounts.build_dir(user), accounts.data_dir(user))
     print(f"Other accounts: {failed} could not be refreshed." if failed else "Other accounts are up to date.")
     return 1 if failed else 0
 

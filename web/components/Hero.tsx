@@ -16,7 +16,7 @@ function FxChange({ label, value }: { label: string; value?: number | null }) {
   );
 }
 
-export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0, prices = "idle" }: { prices?: "idle" | "updating" | "failed"; value: number; generatedAt: string; usdInr: number; cds?: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
+export function Hero({ value, caption, generatedAt, usdInr, fxChange, cds = 0, prices = "idle" }: { caption?: string; prices?: "idle" | "updating" | "failed"; value: number; generatedAt: string; usdInr: number; cds?: number; fxChange?: { day_pct?: number | null; year_pct?: number | null } }) {
   return (
     <header className="relative mb-5 overflow-hidden rounded-3xl bg-hero px-6 py-6 text-white shadow-lg shadow-sky-900/20">
       <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-white/10 blur-2xl" />
@@ -28,6 +28,7 @@ export function Hero({ value, generatedAt, usdInr, fxChange, cds = 0, prices = "
             <span className="text-[26px] leading-none font-bold tracking-tight">Money Lens</span>
           </div>
           <div className="num mt-4 text-4xl font-bold">{moneyBig(value + cds)}</div>
+          {caption && <div className="mt-1 text-sm text-white/90">{caption}</div>}
           {cds > 0 && (
             <div className="num mt-1 text-sm text-white/90">
               Stocks, funds &amp; gold {moneyBig(value)} + CDs {moneyBig(cds)}

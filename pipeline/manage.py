@@ -20,7 +20,7 @@ from .config import OUT, ROOT
 from .importer import HOLDINGS_HEADER, TXN_HEADER, VALID_PORTFOLIO
 
 LOCK = threading.Lock()
-RESERVED = {"all", "markets", "watchlist", "cds", "home", "net worth"}  # the app's own tabs
+RESERVED = {"all", "markets", "watchlist", "feed", "cds", "home", "net worth"}  # the app's own tabs
 EXCHANGES = {"US", "NSE", "BSE", "FUND", "COMMODITY", "CASH"}
 TICKER_PREFIX = {"US": "NYSE", "NSE": "NSE", "BSE": "BOM"}
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9.&\-_^=]{1,24}$")

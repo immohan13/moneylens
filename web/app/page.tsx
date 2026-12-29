@@ -6,10 +6,11 @@ import { Sparkline } from "@/components/Charts";
 import { Briefing } from "@/components/Briefing";
 import { Donut, type Slice } from "@/components/Donut";
 import { Heatmap } from "@/components/Heatmap";
+import { FEED_TAB, FeedView } from "@/components/Feed";
 import { Hero, StatRow } from "@/components/Hero";
 import { MARKETS_TAB, MarketStrip, MarketsView } from "@/components/Markets";
 import { WATCHLIST_TAB, WatchlistView } from "@/components/Watchlist";
-import { Welcome } from "@/components/Welcome";
+import { GetStarted, Welcome } from "@/components/Welcome";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BalanceChart, type BalancePoint, ValueChart } from "@/components/ValueChart";
 import { CD_TAB, DepositsView, HOME_TAB, HomeView, NET_WORTH_TAB, NetWorthView } from "@/components/NetWorth";
@@ -56,6 +57,7 @@ const TAB_KEY = `tab${process.env.NEXT_PUBLIC_BASE_PATH || ""}`;
 const tabsOf = (d: Portfolio) => [
   ...(d.markets?.length ? [MARKETS_TAB] : []),
   WATCHLIST_TAB,
+  FEED_TAB,
   "All",
   ...d.portfolios,
   ...(d.networth?.deposits?.length ? [CD_TAB] : []),
@@ -98,7 +100,12 @@ export default function Home() {
   }, []);
 
   const prices = useFreshPrices(() => {
-    loadPortfolio().then(setData).catch(() => {});
+    loadPortfolio()
+      .then((next) => {
+        setData(next);
+        setError(null); // a new person's first dashboard has just been made
+      })
+      .catch(() => {});
   });
 
   const rows = useMemo(() => {
@@ -128,7 +135,7 @@ export default function Home() {
     return t;
   }, [rows]);
 
-  if (error?.includes("HTTP 404")) return <Welcome />;
+  if (error?.includes("HTTP 404")) return <Welcome preparing={prices === "updating"} />;
   if (error)
     return (
       <div className="card">
@@ -188,7 +195,9 @@ export default function Home() {
 
   return (
     <>
-      <Hero value={investmentTotal} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} cds={cdTotal} prices={prices} />
+      <Hero
+        // With only a home, loans or CDs, the net worth is the number that matters.
+        {...(data.holdings.length || !nw ? { value: investmentTotal, cds: cdTotal } : { value: nw.assets - nw.liabilities, caption: "Net worth" })} generatedAt={data.generated_at} usdInr={data.usd_inr} fxChange={data.usd_inr_change} prices={prices} />
 
       {markets.length > 0 && (
         <MarketStrip
@@ -226,6 +235,8 @@ export default function Home() {
 
       {markets.length > 0 && tab === MARKETS_TAB ? (
         <MarketsView markets={markets} focus={market} />
+      ) : tab === FEED_TAB ? (
+        <FeedView holdings={data.holdings} watchlist={data.watchlist ?? []} portfolios={data.portfolios} version={data.generated_at} />
       ) : tab === WATCHLIST_TAB ? (
         <WatchlistView stocks={data.watchlist ?? []} onData={() => loadPortfolio().then(setData).catch(() => {})} />
       ) : nw && tab === HOME_TAB ? (
@@ -234,6 +245,8 @@ export default function Home() {
         <DepositsView nw={nw} />
       ) : nw && tab === NET_WORTH_TAB ? (
         <NetWorthView nw={nw} portfolios={byPortfolio.filter((p) => p.label !== CD_TAB)} usdInr={data.usd_inr} />
+      ) : tab === "All" && data.holdings.length === 0 ? (
+        <GetStarted begun={!!nw && (nw.assets > 0 || nw.liabilities > 0)} />
       ) : (
         <>
       <StatRow

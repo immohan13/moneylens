@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
-from . import bse, dividends, extract, history, markets, networth, prices, ranges, returns, sec, watchlist
+from . import bse, dividends, extract, feed, history, markets, networth, prices, ranges, returns, sec, watchlist
 from .config import HOLDINGS_FILE, HOME, OUT, PAST_TRADES_FILE, TRANSACTIONS_FILE, write_json
 from .holdings import Holding, load_all, load_closed
 from .insights import LLM, ai_priority, company_insight, portfolio_digest, write_insights
@@ -170,8 +170,8 @@ def main(argv: list[str] | None = None) -> int:
     for w in warnings:
         log.warning(w)
     if not holdings:
-        log.error("No holdings found in %s / %s", HOLDINGS_FILE, TRANSACTIONS_FILE)
-        return 1
+        log.info("no holdings yet: building the rest (net worth, watchlist, markets, feed)")
+    market_feed = ThreadPoolExecutor(max_workers=1).submit(feed.market)  # can take half a minute, so alongside the rest
     taste = extract.load_taste()
     llm = LLM(disabled=args.no_ai)
     # With --ai-new, everything is built without AI first; `writer` then handles the few stocks that need it.
@@ -277,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     chart_ranges, price_charts, chart_warnings = ranges.build(holdings, quotes, current_usd, followed, closed)
     warnings += closed_warnings + chart_warnings
 
-    rows, security_rows, researched = [], [], {}
+    rows, security_rows, researched, own_news = [], [], {}, []
     since = {r["id"]: r["added"] for r in watched}
     for sid, hs in everything.items():
         h0, q = hs[0], quotes.get(sid)
@@ -299,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             r = {"docs": [], "filings": [], "news": [], "insight": None, "notes": [], "errors": []}
 
+        own_news.append((h0, r["news"]))
         security = {"id": sid, "symbol": h0.symbol, "name": h0.name, "exchange": h0.exchange, "market": h0.market, "currency": h0.currency}
         positions = [
             {"portfolio": h.portfolio, "quantity": h.quantity, "first_buy": h.first_buy, "last_trade": h.last_trade, "cost_source": h.source,
@@ -371,6 +372,10 @@ def main(argv: list[str] | None = None) -> int:
         ],
         "holdings": rows,
     }
+    try:
+        feed.write(feed.build(market_feed.result(timeout=120), own_news))
+    except Exception as e:  # noqa: BLE001
+        log.warning("feed: %s", e)
     write_json(OUT / "portfolio.json", portfolio)
     log.info("wrote %s (%d holdings)", OUT / "portfolio.json", len(rows))
     return 0

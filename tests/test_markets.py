@@ -20,6 +20,16 @@ def test_switching_futures_contracts_is_not_a_price_move(monkeypatch):
     assert (newer["price"], newer["prev_close"], newer["as_of"]) == (97.0, 96.0, "2026-06-15")
 
 
+def test_contract_is_found_while_its_price_is_moving(monkeypatch):
+    # The two downloads are seconds apart: 96.00 in the first, 96.07 in the second. The other month is far away.
+    front = pd.Series([99.0, 100.0, 96.0], index=DAYS)
+    contracts = pd.DataFrame({("Close", "CLN26.NYM"): [99.0, 100.0, 98.6], ("Close", "CLQ26.NYM"): [94.0, 96.2, 96.07]}, index=DAYS)
+    monkeypatch.setattr(prices.yf, "download", lambda *a, **k: contracts)
+    assert prices.contracts_behind({"CL=F": front}) == {"CL=F": ("CLQ26.NYM", 96.2)}  # -0.2%, not -4%
+    contracts[("Close", "CLQ26.NYM")] = [94.0, 96.2, 97.5]
+    assert prices.contracts_behind({"CL=F": front}) == {}  # nothing close enough to be sure
+
+
 def test_unknown_contract_falls_back_to_the_series(monkeypatch):
     front = pd.Series([99.0, 100.0, 96.0], index=DAYS)
 

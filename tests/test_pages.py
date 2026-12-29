@@ -8,7 +8,7 @@ import pytest
 from offline import TABS
 
 PERIODS = ("1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX")
-ALL_TABS = ["Markets", "Watchlist", "All", *TABS, "CDs", "Home", "Net worth"]
+ALL_TABS = ["Markets", "Watchlist", "Feed", "All", *TABS, "CDs", "Home", "Net worth"]
 
 
 def dollars(text: str) -> float:
@@ -427,6 +427,71 @@ def test_watchlist_add_open_and_remove(app, monkeypatch):
     page.get_by_role("heading", name="Watchlist").wait_for()
 
 
+def test_feed_filters(app):
+    page = app.open(tab="Feed")
+    titles = page.get_by_label("Headlines").locator("a[target=_blank]")
+    titles.first.wait_for()
+
+    def pick(name):
+        page.get_by_role("group", name="Which companies").get_by_role("button", name=name, exact=True).click()
+        return titles.all_inner_texts()
+
+    everything = ["Apple opens a store", "Amazon and Apple agree", "PepsiCo raises prices", "Exxon Mobil filing: Results of Operations"]
+    assert titles.all_inner_texts() == everything
+    assert pick("My companies") == everything[:2] and pick("Watchlist") == everything[:2]  # Amazon is watched, Apple both
+    assert pick("S&P 500") == [everything[0], everything[1], everything[3]] and pick("Nasdaq-100") == everything[:3]
+    pick("My companies")
+    page.get_by_label("Which portfolio").select_option("India")
+    page.get_by_text("Nothing matches").wait_for()
+    page.get_by_label("Which portfolio").select_option("US Stocks")
+    assert titles.count() == 2
+    pick("All")
+    page.get_by_label("News or filings").select_option("filing")
+    assert titles.all_inner_texts() == everything[3:]
+    page.get_by_label("News or filings").select_option("")
+    page.get_by_label("Search the feed").fill("pepsi")
+    assert titles.all_inner_texts() == [everything[2]]
+    page.get_by_label("Search the feed").fill("AAPL")
+    assert titles.count() == 2 and page.get_by_text("You own this").count() == 2
+    page.get_by_label("Headlines").get_by_role("link", name="Open Apple").first.click()
+    page.wait_for_url("**/company/?id=US-AAPL")
+    page.go_back()
+    titles.first.wait_for()
+    assert page.locator("[role=tab][aria-selected=true]").inner_text() == "Feed"
+
+
+def test_someone_with_only_a_home_sees_their_net_worth(app):
+    data = json.loads(json.dumps(app.data))
+    data.update(holdings=[], portfolios=[], watchlist=[], value_history={}, balance_history={}, dividends={}, portfolio_returns={}, chart_ranges={"value": {}, "balance": {}, "coverage": {}})
+    data["digest"]["items"] = []
+    (app.web / "data" / "portfolio.json").write_text(json.dumps(data), encoding="utf-8")
+    page = app.open()
+    nw = data["networth"]
+    assert dollars(page.locator("header .text-4xl").inner_text()) == round(nw["assets"] - nw["liabilities"]) and "Net worth" in page.locator("header").inner_text()
+    page.get_by_role("heading", name="No investments yet").wait_for()
+    assert page.get_by_role("tab").all_inner_texts() == ["Markets", "Watchlist", "Feed", "All", "CDs", "Home", "Net worth"]
+    for tab in page.get_by_role("tab").all():
+        tab.click()
+        assert not re.search(r"\b(NaN|undefined|Infinity|null)\b", page.locator("main").inner_text()), tab.inner_text()
+
+
+def test_a_new_persons_first_dashboard_replaces_the_welcome_page(app, monkeypatch):
+    from pipeline import serve
+
+    path = app.web / "data" / "portfolio.json"
+    saved = path.read_text(encoding="utf-8")
+    path.unlink()
+    monkeypatch.setattr(serve, "_start_refresh", lambda site, symbols, prices=False: site.job.update(state="running") or True)
+    page = app.page
+    page.goto(app.url)
+    page.get_by_role("heading", name="Welcome").wait_for()
+    page.get_by_text("Getting the latest markets and news ready").wait_for()
+    path.write_text(saved, encoding="utf-8")
+    serve.MAIN.job["state"] = "done"
+    page.wait_for_selector("[role=tab]")
+    app.problems[:] = [p for p in app.problems if "404" not in p]
+
+
 def test_reloading_stays_on_the_same_tab(app):
     def selected():
         page.wait_for_selector("[role=tab]")
@@ -730,7 +795,7 @@ def test_new_person_signs_up_to_an_empty_dashboard(app):
     page.get_by_role("heading", name="Welcome").wait_for()
     text = page.locator("main").inner_text()
     assert "$" not in text and not any(tab in text for tab in TABS)
-    page.get_by_role("link", name="Add holdings by hand").click()
+    page.get_by_role("link", name="Add things by hand").click()
     page.wait_for_url("**/manage/")
     page.get_by_text("Create your first portfolio").wait_for()  # its examples include "India" and "Gold"
     assert not any(tab in page.locator("main").inner_text() for tab in ("US Stocks", "Parents", "Retirement"))

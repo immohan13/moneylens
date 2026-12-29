@@ -210,6 +210,19 @@ export type Portfolio = {
   };
 };
 
+export type FeedItem = {
+  title: string;
+  url: string;
+  source: string;
+  published: string | null;
+  tickers: string[];
+  kind: "news" | "filing";
+  /** The person's own holdings and watched stocks it's about. */
+  ids: string[];
+  lists: ("sp500" | "nasdaq100")[];
+};
+export type FeedData = { updated: string | null; names: Record<string, string>; items: FeedItem[] };
+
 export type Snippet = { text: string; tags: string[]; score: number };
 export type Doc = { kind: string; title: string; date: string; url: string; source: string; snippets?: Snippet[]; note?: string };
 export type Filing = { kind: string; date: string; category: string; subcategory: string; title: string; url: string | null };
@@ -250,4 +263,5 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 export const loadPortfolio = () => getJson<Portfolio>("portfolio.json");
+export const loadFeed = () => getJson<FeedData>("feed.json");
 export const loadCompany = (id: string) => getJson<Company>(`companies/${encodeURIComponent(id)}.json`);

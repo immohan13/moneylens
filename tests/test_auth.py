@@ -160,8 +160,8 @@ def test_opening_a_page_fetches_prices_only_when_they_are_old(server):
     serve.MAIN.job["state"] = "idle"
     data.unlink()
     server.started.clear()
-    assert owner("/api/refresh", {"prices": True}).json()["state"] == "none"  # no dashboard yet
-    assert stranger("/api/refresh", {"prices": True}).status == 401 and not server.started
+    assert owner("/api/refresh", {"prices": True}).json()["state"] == "running" and len(server.started) == 1  # a new person's first dashboard
+    assert stranger("/api/refresh", {"prices": True}).status == 401 and len(server.started) == 1
 
 
 def test_price_update_keeps_new_holdings_waiting_for_their_research(monkeypatch, tmp_path):

@@ -51,13 +51,14 @@ from pathlib import Path
 
 from . import demo, importer, kite, manage, watchlist
 from .accounts import ACCOUNTS, SESSION_DAYS, AccountError
-from .config import OUT, ROOT, replace_file
+from .accounts import publish as _publish
+from .config import OUT, ROOT
 from .google_login import GOOGLE, GoogleError
 
 MAX_BODY = 22 * 1024 * 1024  # 15 MB file, base64-encoded
 ALLOWED_HOSTS = {"localhost", "127.0.0.1"}
 SESSION_COOKIE, OAUTH_COOKIE = "ml_session", "ml_oauth"
-DATA_FILE = re.compile(r"/data/(portfolio|companies/[A-Za-z0-9_-]+)\.json")
+DATA_FILE = re.compile(r"/data/(portfolio|feed|companies/[A-Za-z0-9_-]+)\.json")
 SAFE_NEXT = re.compile(r"/(?!/)[A-Za-z0-9/_?=&%.-]*")
 
 FRESH_SECONDS = 120  # opening a page doesn't fetch prices again if they're newer than this
@@ -116,25 +117,12 @@ def _data_dir(site: Site) -> Path:
 
 
 def _prices_age(site: Site) -> float | None:
-    """Seconds since the shown prices were fetched; None if there is no dashboard yet."""
+    """Seconds since the shown prices were fetched; None if there is no readable dashboard yet."""
     try:
         made = json.loads((_data_dir(site) / "portfolio.json").read_text(encoding="utf-8"))["generated_at"]
         return time.time() - datetime.fromisoformat(made).timestamp()
     except (OSError, ValueError, KeyError):
         return None
-
-
-def _publish(built: Path, target: Path) -> None:
-    """Copy generated data to where it's served from, file by file, so an open page never finds it missing or half-copied."""
-    names = {p.relative_to(built) for p in built.rglob("*.json")}
-    for name in sorted(names, key=lambda n: n.name == "portfolio.json"):  # the overview last
-        (target / name).parent.mkdir(parents=True, exist_ok=True)
-        tmp = target / name.with_name(name.name + ".tmp")
-        shutil.copyfile(built / name, tmp)
-        replace_file(tmp, target / name)
-    for old in target.rglob("*.json"):
-        if old.relative_to(target) not in names:
-            old.unlink(missing_ok=True)
 
 
 def _start_refresh(site: Site, symbols: list[str], prices: bool = False) -> bool:
@@ -523,10 +511,9 @@ class Handler(SimpleHTTPRequestHandler):
 
         if route == "/api/refresh" and payload.get("prices"):
             age = _prices_age(site)
-            if age is None:
-                return self._json(200, {"state": "none"})
-            if age < FRESH_SECONDS and site.job["state"] != "running":
+            if age is not None and age < FRESH_SECONDS and site.job["state"] != "running":
                 return self._json(200, {"state": "fresh"})
+            # A new person has no dashboard yet; this makes their first one, with markets, a feed and an empty portfolio.
             _start_refresh(site, [], prices=True)  # or one is already running, which is just as good
             return self._json(200, {"state": "running"})
 
