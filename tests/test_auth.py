@@ -60,7 +60,8 @@ def server(tmp_path, monkeypatch):
             return SimpleNamespace(status=r.status, text=text, headers=r.headers, json=lambda: json.loads(text))
 
         def sign_up(self, email):
-            r = self("/api/auth/signup", {"email": email, "password": PASSWORD})
+            invite = serve.ACCOUNTS.invite("Guest") if serve.ACCOUNTS.any() else ""
+            r = self("/api/auth/signup", {"email": email, "password": PASSWORD, "invite": invite})
             assert r.status == 200, r.text
             return self
 
@@ -253,8 +254,10 @@ def test_password_rules_and_storage(tmp_path):
     token = a.start_session(a.find("email", "me@example.com"))
     stored = (tmp_path / "accounts.db").read_bytes()
     assert PASSWORD.encode() not in stored and token.encode() not in stored
+    invite = a.invite("Me again")
     with pytest.raises(accounts.AccountError, match="already an account"):
-        a.sign_up("ME@example.com", PASSWORD)
+        a.sign_up("ME@example.com", PASSWORD, invite=invite)
+    assert a.invited(invite)  # a mistake doesn't use up the link
 
 
 def test_guessing_is_slowed_down_and_does_not_reveal_who_has_an_account(tmp_path, monkeypatch):
@@ -281,6 +284,77 @@ def test_sessions_expire(tmp_path, monkeypatch):
     now = time.time()
     monkeypatch.setattr(accounts.time, "time", lambda: now + 31 * 86400)
     assert a.session_user(token) is None
+
+
+# ---------- invites ----------
+
+def test_nobody_joins_without_an_invite(server):
+    server.browser().sign_up("owner@example.com")
+    stranger, answers = server.browser(), set()
+    for email in ("new@example.com", "owner@example.com", "not an email"):
+        for invite in (None, "", "guess", 1, ["x"], {"x": 1}):
+            r = stranger("/api/auth/signup", {"email": email, "password": PASSWORD, "invite": invite})
+            answers.add((r.status, r.text))
+    assert len(answers) == 1 and answers.pop()[0] == 403  # the same for everyone, so it doesn't reveal who has an account
+    assert len(serve.ACCOUNTS.all()) == 1 and stranger("/data/portfolio.json").status == 401
+
+
+def test_an_invite_makes_one_account_which_cannot_invite_or_see_others(server):
+    owner = server.browser().sign_up("owner@example.com")
+    made = owner("/api/auth/invites", {"name": " Nina "}).json()
+    assert [i["name"] for i in made["invites"]] == ["Nina"] and made["invite"] not in json.dumps(made["invites"])
+    assert made["invite"].encode() not in (server.users / "accounts.db").read_bytes()
+
+    nina, body = server.browser(), {"email": "nina@example.com", "password": PASSWORD, "invite": made["invite"]}
+    assert nina("/api/auth/invited", {"invite": made["invite"]}).json() == {"name": "Nina"}
+    assert nina("/api/auth/signup", body).status == 200
+    assert nina("/api/auth/me").json()["user"]["owner"] is False and SECRET not in nina("/api/manage/state").text
+    assert server.browser()("/api/auth/signup", {**body, "email": "friend@example.com"}).status == 403  # the link was passed on
+    assert server.browser()("/api/auth/invited", {"invite": made["invite"]}).status == 404
+
+    now = owner("/api/auth/invites").json()
+    assert now["invites"] == [] and [p["email"] for p in now["people"]] == ["owner@example.com", "nina@example.com"]
+    for who, status in ((nina, 403), (server.browser(), 401)):
+        assert who("/api/auth/invites").status == status
+        for body in ({"name": "Someone"}, {"cancel": "x"}):
+            r = who("/api/auth/invites", body)
+            assert r.status == status and "owner@example.com" not in r.text
+    assert serve.ACCOUNTS.invites() == []
+
+
+def test_invites_expire_and_can_be_cancelled(tmp_path, monkeypatch):
+    a = accounts.Accounts(tmp_path)
+    a.sign_up("owner@example.com", PASSWORD)
+    cancelled, kept = a.invite("One"), a.invite("Two")
+    a.cancel_invite(a.invited(cancelled)["id"])
+    assert not a.invited(cancelled) and a.invited(kept)
+    now = time.time()
+    monkeypatch.setattr(accounts.time, "time", lambda: now + 8 * 86400)
+    assert not a.invited(kept) and a.invites() == []
+    for token in (cancelled, kept):
+        with pytest.raises(accounts.AccountError, match="invite"):
+            a.sign_up("late@example.com", PASSWORD, invite=token)
+    with pytest.raises(accounts.AccountError, match="name"):
+        a.invite("  ")
+
+
+def test_one_link_used_by_many_people_at_once_makes_one_account(tmp_path):
+    a = accounts.Accounts(tmp_path)
+    a.sign_up("owner@example.com", PASSWORD)
+    token, gate = a.invite("One"), threading.Barrier(6)
+    # Past the first check, so only the one inside the transaction is left to stop them.
+    def join(n):
+        gate.wait()
+        try:
+            a._create(f"p{n}@example.com", "", None, None, token)
+        except accounts.AccountError:
+            pass
+    people = [threading.Thread(target=join, args=(n,)) for n in range(6)]
+    for t in people:
+        t.start()
+    for t in people:
+        t.join()
+    assert len(a.all()) == 2
 
 
 # ---------- Google ----------
@@ -349,6 +423,17 @@ def test_google_never_takes_over_a_password_account_with_the_same_email(server, 
     assert google.sign_in(other, link=True) == "/account/?error=google-taken"
 
 
+def test_google_needs_an_invite_too(server, google):
+    server.browser().sign_up("owner@example.com")
+    b = server.browser()
+    assert google.sign_in(b) == "/signin/?error=invite-needed"
+    assert google.sign_in(b, invite="guess") == "/signin/?error=invite-needed"
+    assert b("/data/portfolio.json").status == 401 and len(serve.ACCOUNTS.all()) == 1
+    assert google.sign_in(b, invite=serve.ACCOUNTS.invite("Me")) == "/"
+    assert google.sign_in(server.browser()) == "/"  # a member signs in without one
+    assert serve.ACCOUNTS.invites() == []
+
+
 def test_google_button_is_off_until_it_is_set_up(server, monkeypatch):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     b = server.browser()
@@ -361,7 +446,7 @@ def test_google_button_is_off_until_it_is_set_up(server, monkeypatch):
 def test_daily_refresh_covers_other_accounts(tmp_path, monkeypatch):
     a = accounts.Accounts(tmp_path)
     a.sign_up("owner@example.com", PASSWORD)
-    busy, empty = a.sign_up("b@example.com", PASSWORD), a.sign_up("c@example.com", PASSWORD)
+    busy, empty = a.sign_up("b@example.com", PASSWORD, invite=a.invite("B")), a.sign_up("c@example.com", PASSWORD, invite=a.invite("C"))
     with (a.home(busy) / "holdings.csv").open("a", encoding="utf-8") as f:
         f.write("Mine,MSFT,US,Microsoft Corp,1,1,\n")
     built = []

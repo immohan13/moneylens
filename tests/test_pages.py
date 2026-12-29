@@ -783,12 +783,21 @@ def test_sign_out_and_back_in(app):
 
 
 def test_new_person_signs_up_to_an_empty_dashboard(app):
+    page = app.open("/account/")
+    page.get_by_label("Who is it for?").fill("Nina New")
+    page.get_by_role("button", name="Create invite link").click()
+    link = page.get_by_label("Link for Nina New").input_value()
+    page.get_by_role("button", name="Cancel the invite for Nina New").wait_for()
+
     app.context.clear_cookies()
-    page = app.open("/manage/")
+    app.open("/manage/")
     assert "/signin/?next=" in page.url
+    page.get_by_text("invite-only").wait_for()
+    assert page.get_by_role("button", name=re.compile("Create")).count() == 0
     app.open("/signin/")
-    page.get_by_role("button", name="Create an account").click()
-    page.get_by_label("Name").fill("Nina New")
+    page.goto(link)  # pasted into a tab that already shows this page
+    page.get_by_role("heading", name="Create your account").wait_for()
+    assert page.get_by_label("Name").input_value() == "Nina New"
     page.get_by_label("Email").fill("nina@example.com")
     page.get_by_label("Password", exact=True).fill("maple ladder forty")
     page.get_by_role("button", name="Create account").click()
@@ -800,6 +809,15 @@ def test_new_person_signs_up_to_an_empty_dashboard(app):
     page.get_by_text("Create your first portfolio").wait_for()  # its examples include "India" and "Gold"
     assert not any(tab in page.locator("main").inner_text() for tab in ("US Stocks", "Parents", "Retirement"))
     app.problems[:] = [p for p in app.problems if "404" not in p]  # no data yet
+
+
+def test_an_invite_link_that_no_longer_works_says_so(app):
+    app.context.clear_cookies()
+    page = app.open("/signin/#invite=used-up")
+    page.get_by_role("alert").filter(has_text="already used").wait_for()
+    page.get_by_role("button", name="Sign in").wait_for()
+    assert page.get_by_role("button", name=re.compile("Create")).count() == 0
+    app.problems[:] = [p for p in app.problems if "404" not in p]
 
 
 def test_sign_in_page_on_a_phone(app):

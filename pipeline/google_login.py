@@ -43,7 +43,7 @@ class Google:
     def configured(self) -> bool:
         return bool(os.getenv("GOOGLE_CLIENT_ID") and os.getenv("GOOGLE_CLIENT_SECRET"))
 
-    def start(self, redirect: str, next_path: str, link_user: str | None) -> tuple[str, str]:
+    def start(self, redirect: str, next_path: str, link_user: str | None, invite: str = "") -> tuple[str, str]:
         """(Google's sign-in URL, state). The state also goes in a cookie, so only the browser that started can finish."""
         if not self.configured:
             raise GoogleError("google-off")
@@ -53,7 +53,7 @@ class Google:
             self.pending = {s: p for s, p in self.pending.items() if now - p["at"] < TTL}
             if len(self.pending) >= 1000:
                 raise GoogleError("google-failed")
-            self.pending[state] = {"verifier": verifier, "nonce": nonce, "redirect": redirect, "next": next_path, "link": link_user, "at": now}
+            self.pending[state] = {"verifier": verifier, "nonce": nonce, "redirect": redirect, "next": next_path, "link": link_user, "invite": invite, "at": now}
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         return f"{AUTHORIZE}?" + urllib.parse.urlencode({
             "client_id": os.environ["GOOGLE_CLIENT_ID"], "redirect_uri": redirect, "response_type": "code", "scope": "openid email profile",

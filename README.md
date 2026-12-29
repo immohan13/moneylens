@@ -43,7 +43,7 @@ Out of the box it runs on the sample files (`*.example.csv`, `*.example.yaml`). 
 - **Connect Zerodha** (on the Import page): read holdings through Zerodha's official Kite MCP server, compare, then save. Read-only; see [docs/importing.md](docs/importing.md#connect-zerodha-no-file-needed).
 - Or edit `holdings.csv`, `transactions.csv`, `personal.yaml` and `taste.yaml` next to the samples (same format).
 
-The first time you open it, create an account; it takes over the files in this folder. Other people on the same computer can create their own accounts and see only their own portfolio. Email and password work right away; "Continue with Google" needs a free client ID. See [docs/sign-in.md](docs/sign-in.md).
+The first time you open it, create an account; it takes over the files in this folder. Everyone else needs an invite link from you (**Your account > Invite family**) and sees only their own portfolio. Email and password work right away; "Continue with Google" needs a free client ID. See [docs/sign-in.md](docs/sign-in.md).
 
 Your files take priority over the samples and are git-ignored. Manage and Import write to them through a small API that only runs on your computer (`.\run.ps1` / `.\run.ps1 -ServeOnly`, bound to 127.0.0.1); each change keeps a backup in `.cache/backups/`.
 

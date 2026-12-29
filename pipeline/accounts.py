@@ -2,7 +2,7 @@
 
 Stored in users/ (git-ignored). Passwords are kept only as salted scrypt hashes and sessions only as SHA-256 hashes, so
 reading accounts.db doesn't let anyone sign in. The first account created is the owner: it uses the files already in this
-folder. Every other account gets its own, empty, users/<id>/ folder.
+folder. Every other account needs an invite from the owner and gets its own, empty, users/<id>/ folder.
 
   python -m pipeline.accounts list                     accounts on this computer
   python -m pipeline.accounts reset-password <email>   set a new password and sign that account out everywhere
@@ -31,6 +31,8 @@ import yaml
 from .config import ROOT, replace_file
 
 SESSION_DAYS = 30
+INVITE_DAYS = 7
+NO_INVITE = "Money Lens is invite-only. This invite link has expired, was cancelled or was already used; ask for a new one"
 MIN_PASSWORD, MAX_PASSWORD = 10, 128
 SCRYPT = {"n": 2**15, "r": 8, "p": 1}
 EMAIL = re.compile(r"[^\s@<>\"',;:\\]+@[^\s@<>\"',;:\\]+\.[^\s@<>\"',;:\\.]{2,}")
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS users (
   owner INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS one_owner ON users(owner) WHERE owner = 1;
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS invites (token TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, expires REAL NOT NULL);
 """
 
 
@@ -119,6 +122,10 @@ class Limiter:
             self.events.pop(key, None)
 
 
+def _clean_name(name) -> str:
+    return re.sub(r"[\x00-\x1f<>]", "", str(name or "")).strip()[:60]
+
+
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -156,14 +163,49 @@ class Accounts:
             row = db.execute(f"SELECT * FROM users WHERE {column} = ?", (value,)).fetchone()
             return dict(row) if row else None
 
-    def _create(self, email: str, name, password: str | None, google_sub: str | None) -> dict:
+    # ---------- invites ----------
+
+    def invite(self, name) -> str:
+        """A token that lets one person create one account. Only its hash is kept, so it can't be shown again."""
+        name = _clean_name(name)
+        if not name:
+            raise AccountError("Enter the name of the person you're inviting")
+        token = secrets.token_urlsafe(32)
+        with self._db() as db, db:
+            db.execute("INSERT INTO invites VALUES (?, ?, ?, ?)", (_digest(token), secrets.token_hex(8), name, time.time() + INVITE_DAYS * 86400))
+        return token
+
+    def invites(self) -> list[dict]:
+        with self._db() as db, db:
+            db.execute("DELETE FROM invites WHERE expires <= ?", (time.time(),))
+            return [dict(r) for r in db.execute("SELECT id, name, expires FROM invites ORDER BY expires")]
+
+    def cancel_invite(self, invite_id) -> None:
+        with self._db() as db, db:
+            db.execute("DELETE FROM invites WHERE id = ?", (str(invite_id),))
+
+    def invited(self, token) -> dict | None:
+        """The unused invite behind a link, if it's still good."""
+        if not isinstance(token, str) or not token:
+            return None
+        with self._db() as db:
+            row = db.execute("SELECT id, name FROM invites WHERE token = ? AND expires > ?", (_digest(token), time.time())).fetchone()
+            return dict(row) if row else None
+
+    def _may_join(self, invite) -> bool:
+        return bool(self.invited(invite)) or not self.any()
+
+    def _create(self, email: str, name, password: str | None, google_sub: str | None, invite) -> dict:
         self.signups.check("all")
         self.signups.add("all")
         user_id = secrets.token_hex(8)
-        name = re.sub(r"[\x00-\x1f<>]", "", str(name or "")).strip()[:60] or email.split("@")[0]
+        name = _clean_name(name) or email.split("@")[0]
         with self._db() as db, db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+            # Used up in the same transaction that adds the account, so one link can never make two.
+            if not owner and not db.execute("DELETE FROM invites WHERE token = ? AND expires > ?", (_digest(str(invite)), time.time())).rowcount:
+                raise AccountError(NO_INVITE, 403)
             try:
                 db.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)", (user_id, email, name, password, google_sub, int(owner), time.time()))
             except sqlite3.IntegrityError:
@@ -173,9 +215,11 @@ class Accounts:
             self._new_home(user)
         return user
 
-    def sign_up(self, email, password, name="") -> dict:
+    def sign_up(self, email, password, name="", invite="") -> dict:
+        if not self._may_join(invite):  # before anything else, so strangers can't learn who has an account
+            raise AccountError(NO_INVITE, 403)
         email = clean_email(email)
-        return self._create(email, name, hash_password(check_new_password(password, email)), None)
+        return self._create(email, name, hash_password(check_new_password(password, email)), None, invite)
 
     def sign_in(self, email, password) -> dict:
         email = clean_email(email)
@@ -189,8 +233,8 @@ class Accounts:
         self.failures.clear(email)
         return user
 
-    def google(self, sub: str, email: str, name: str, link_to: dict | None = None) -> dict:
-        """The account for a verified Google identity, creating it on first use.
+    def google(self, sub: str, email: str, name: str, link_to: dict | None = None, invite="") -> dict:
+        """The account for a verified Google identity, creating it on first use if the person was invited.
 
         An existing password account with the same email is never joined automatically: anyone could have created it with
         someone else's address. Its owner signs in with the password first, then connects Google (`link_to`).
@@ -206,7 +250,9 @@ class Accounts:
             return user
         if self.find("email", clean_email(email)):
             raise AccountError("use-password")
-        return self._create(clean_email(email), name, None, sub)
+        if not self._may_join(invite):
+            raise AccountError("invite-needed", 403)
+        return self._create(clean_email(email), name, None, sub, invite)
 
     def change_password(self, user: dict, current, new) -> None:
         """Change the password, or add one to a Google-only account, and sign out every device."""

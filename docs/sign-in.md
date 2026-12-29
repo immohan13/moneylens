@@ -3,7 +3,19 @@
 Everyone who uses Money Lens on this computer has their own account and sees only their own portfolio. Sign in with an email and password, or with Google once you've set it up. The demo at `/demo` needs no account.
 
 - **The first account** created on a computer is the owner's: it uses the `holdings.csv`, `transactions.csv` and other files already in the project folder.
-- **Every other account** starts empty and keeps its files in `users/<id>/`, which is git-ignored.
+- **Every other account** needs an invite, starts empty and keeps its files in `users/<id>/`, which is git-ignored.
+
+## Invite someone
+
+Only the owner can invite people, and nobody can create an account without an invite, by email or with Google.
+
+1. Open **Your account** from the menu at the top right, and find **Invite family**.
+2. Enter the person's name, choose **Create invite link** and copy the link. It's shown only once.
+3. Send it to them privately: whoever opens it first can use it.
+
+Each link makes one account and stops working after 7 days. You can cancel an unused one on the same card. People who already have an account keep it and don't need a link.
+
+While Money Lens listens only on `127.0.0.1`, a link opens only on the same computer, and you need to sign out before someone else uses it there.
 
 ## Set up "Continue with Google"
 

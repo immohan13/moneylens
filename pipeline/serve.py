@@ -5,11 +5,14 @@ with one, they all act on the signed-in person's own files only.
 
 API (localhost only; requests need the X-MoneyLens: 1 header):
   GET  /api/auth/me                                                                    -> who is signed in, sign-in options
-  POST /api/auth/signup     {email, password, name?, next?}                            -> create an account and sign in
+  POST /api/auth/signup     {email, password, name?, next?, invite?}                   -> create an account and sign in; only the first needs no invite
   POST /api/auth/signin     {email, password, next?}                                   -> sign in
   POST /api/auth/signout    {everywhere?}                                              -> end this session, or all of them
   POST /api/auth/password   {current?, new}                                            -> change or add a password
-  POST /api/auth/google     {next?, link?}                                             -> Google sign-in URL
+  POST /api/auth/google     {next?, link?, invite?}                                    -> Google sign-in URL
+  POST /api/auth/invited    {invite}                                                   -> who an invite link is for
+  GET  /api/auth/invites                                                               -> unused invites and who has an account (owner only)
+  POST /api/auth/invites    {name} or {cancel: id}                                     -> make or cancel an invite (owner only)
   GET  /callback/google                                                                -> Google sign-in redirect
   POST /api/import/preview  {filename, data(base64), portal?, kind?, mapping?}        -> parsed preview
   POST /api/import/commit   {filename, data(base64), portal?, kind?, mapping?, portfolio} -> writes CSVs, starts refresh
@@ -50,7 +53,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import demo, importer, kite, manage, watchlist
-from .accounts import ACCOUNTS, SESSION_DAYS, AccountError
+from .accounts import ACCOUNTS, NO_INVITE, SESSION_DAYS, AccountError
 from .accounts import publish as _publish
 from .config import OUT, ROOT
 from .google_login import GOOGLE, GoogleError
@@ -234,23 +237,42 @@ class Handler(SimpleHTTPRequestHandler):
         shown = user and {"email": user["email"], "name": user["name"], "owner": bool(user["owner"]), "password": bool(user["password"]), "google": bool(user["google_sub"])}
         return {"user": shown, "google": GOOGLE.configured, "first": not ACCOUNTS.any()}
 
+    def _invites(self, payload: dict | None = None) -> None:
+        user = self.user
+        if not user:
+            return self._json(401, {"error": "Sign in first"})
+        if not user["owner"]:
+            return self._json(403, {"error": "Only the owner can invite people"})
+        token = None
+        if payload and "cancel" in payload:
+            ACCOUNTS.cancel_invite(payload["cancel"])
+        elif payload is not None:
+            token = ACCOUNTS.invite(payload.get("name"))
+        people = [{"email": u["email"], "name": u["name"], "owner": bool(u["owner"])} for u in ACCOUNTS.all()]
+        return self._json(200, {"invite": token, "invites": ACCOUNTS.invites(), "people": people})
+
     def _auth_post(self, action: str, payload: dict) -> None:
         next_path = str(payload.get("next") or "/")
         next_path = next_path if SAFE_NEXT.fullmatch(next_path) else "/"
         try:
             if action in ("signup", "signin"):
                 email, password = payload.get("email"), payload.get("password")
-                user = ACCOUNTS.sign_up(email, password, payload.get("name")) if action == "signup" else ACCOUNTS.sign_in(email, password)
+                user = ACCOUNTS.sign_up(email, password, payload.get("name"), payload.get("invite")) if action == "signup" else ACCOUNTS.sign_in(email, password)
                 return self._json(200, {"next": next_path}, self._sign_in(user))
             if action == "signout":
                 ACCOUNTS.end_session(self._cookie(SESSION_COOKIE), payload.get("everywhere") is True)
                 return self._json(200, {"ok": True}, self._set_cookie(SESSION_COOKIE, "", 0))
+            if action == "invited":
+                found = ACCOUNTS.invited(payload.get("invite"))
+                return self._json(200, {"name": found["name"]}) if found else self._json(404, {"error": NO_INVITE})
+            if action == "invites":
+                return self._invites(payload)
             user = self.user
             if action == "google":
                 link = payload.get("link") is True
                 if link and not user:
                     return self._json(401, {"error": "Sign in first"})
-                url, state = GOOGLE.start(f"http://127.0.0.1:{self.server.server_address[1]}/callback/google", next_path, user["id"] if link else None)
+                url, state = GOOGLE.start(f"http://127.0.0.1:{self.server.server_address[1]}/callback/google", next_path, user["id"] if link else None, str(payload.get("invite") or ""))
                 return self._json(200, {"url": url}, self._set_cookie(OAUTH_COOKIE, state, 600))
             if action == "password":
                 if not user:
@@ -271,7 +293,7 @@ class Handler(SimpleHTTPRequestHandler):
             identity, started = GOOGLE.finish(query, self._cookie(OAUTH_COOKIE))
             if started["link"] and (not current or current["id"] != started["link"]):
                 raise GoogleError("google-expired")
-            user = ACCOUNTS.google(identity["sub"], identity["email"], identity["name"], current if started["link"] else None)
+            user = ACCOUNTS.google(identity["sub"], identity["email"], identity["name"], current if started["link"] else None, started["invite"])
         except (GoogleError, AccountError) as e:
             code = str(e) if re.fullmatch("[a-z-]+", str(e)) else "google-failed"
             return self._redirect(f"/{'account' if current else 'signin'}/?error={code}", done)
@@ -417,6 +439,8 @@ class Handler(SimpleHTTPRequestHandler):
             path, _, query = self.route.partition("?")
             if path == "/api/auth/me":
                 return self._json(200, {"user": None, "google": False, "first": False} if self.in_demo else self._me())
+            if path == "/api/auth/invites" and not self.in_demo:
+                return self._invites()
             site = self.site
             if not site:
                 return self._json(401, {"error": "Your session has ended; sign in again"})

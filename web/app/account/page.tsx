@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
 import { GoogleButton, Notice, PasswordField } from "@/components/AuthForm";
+import { Invite } from "@/components/Invite";
 import { auth, continueWithGoogle, GOOGLE_ERRORS, loadMe, type Me, primaryClass, signOut } from "@/lib/auth";
 
 export default function AccountPage() {
@@ -53,6 +54,7 @@ export default function AccountPage() {
             <div className="font-semibold">{user.name}</div>
             <div className="text-muted">{user.email}</div>
           </div>
+          {user.owner && <Invite />}
           <div className="card">
             <h2>Google</h2>
             {user.google ? (
