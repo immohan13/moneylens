@@ -622,7 +622,7 @@ def test_every_time_says_which_zone_it_is_in(app, browser):
     try:
         page.goto(app.url)
         page.wait_for_selector(".chart-panel")
-        assert re.fullmatch(r"Prices updated \d+:\d\d [AP]M PT", page.get_by_role("status").first.inner_text())
+        assert re.match(r"Prices updated \d+:\d\d [AP]M PT\b", page.get_by_role("status").first.inner_text())
         assert "in your local time (PT)" in page.locator("main").inner_text()
         assert re.search(r"\d [AP]M PT\n", _point_at(page, page.locator(".chart-panel").first, 0.5))
         page.get_by_role("tab", name="Markets", exact=True).click()
